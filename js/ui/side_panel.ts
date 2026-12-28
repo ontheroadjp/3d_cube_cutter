@@ -30,7 +30,24 @@ type Engine = {
   configureCube?: (lx: number, ly: number, lz: number) => void;
   getCubeSize?: () => { lx: number; ly: number; lz: number };
   setPanelOpen?: (open: boolean) => void;
+  getUiMode?: () => 'rotate' | 'cut' | 'net';
+  setUiMode?: (mode: 'rotate' | 'cut' | 'net') => void;
+  startNetSelection?: () => void;
+  startNetUnfold?: () => void;
+  startNetFold?: () => void;
+  getNetStateName?: () => string;
   getNetVisible?: () => boolean;
+  getNetStepInfo?: () => {
+    mode: 'auto' | 'step';
+    stepIndex: number;
+    stepCount: number;
+    isPlaying: boolean;
+  };
+  getAnimationSpecEnabled?: () => boolean;
+  setAnimationSpecEnabled?: (enabled: boolean) => void;
+  setNetPlaybackMode?: (mode: 'auto' | 'step') => void;
+  stepNetForward?: () => void;
+  stepNetBackward?: () => void;
 };
 
 // Removed duplicate declare global for __engine
@@ -47,6 +64,151 @@ declare global {
   var __setReactMode: ((mode: string) => void) | undefined;
   var __setDisplayState: ((display: DisplayState | null) => void) | undefined;
   var __setNetVisible: ((visible: boolean) => void) | undefined;
+  var __setNetStepState: ((state: NetStepState) => void) | undefined;
+  var __setSidePanelUiMode: ((mode: 'rotate' | 'cut' | 'net') => void) | undefined;
+}
+
+type NetStepState = {
+  mode: 'auto' | 'step';
+  stepIndex: number;
+  stepCount: number;
+  isPlaying: boolean;
+};
+
+type NetPlaybackControlsProps = {
+  uiMode: 'rotate' | 'cut' | 'net';
+  netVisible: boolean;
+  netStepState: NetStepState;
+  netStateName: string;
+  netSelectionStage: 'idle' | 'selecting' | 'selected';
+  onSelectBase: () => void;
+  onToggleNet: () => void;
+  onPlaybackModeChange: (enabled: boolean) => void;
+  onStepForward: () => void;
+  onStepBackward: () => void;
+  onStartUnfold: () => void;
+  onStartFold: () => void;
+};
+
+function NetPlaybackControls({
+  uiMode,
+  netVisible,
+  netStepState,
+  netStateName,
+  netSelectionStage,
+  onSelectBase,
+  onToggleNet,
+  onPlaybackModeChange,
+  onStepForward,
+  onStepBackward,
+  onStartUnfold,
+  onStartFold
+}: NetPlaybackControlsProps) {
+  if (uiMode !== 'net') return null;
+  const isAuto = netStepState.mode === 'auto';
+  const switchDisabled =
+    netStepState.isPlaying || (netStepState.mode === 'step' && netStepState.stepIndex > 0);
+  const stepDisabled = netStepState.mode !== 'step' || netStepState.isPlaying;
+  const canStepForward = !stepDisabled && netStepState.stepIndex < netStepState.stepCount;
+  const canStepBackward = !stepDisabled && netStepState.stepIndex > 0;
+  const showControls = netSelectionStage === 'selected';
+
+  return React.createElement(
+    'div',
+    {
+      style: {
+        position: 'fixed',
+        left: 'calc(var(--sidebar-width, 64px) + var(--panel-offset, 0px) + 12px)',
+        bottom: '16px',
+        zIndex: 1200,
+        background: 'rgba(255, 255, 255, 0.92)',
+        border: '1px solid rgba(0,0,0,0.12)',
+        borderRadius: '12px',
+        padding: '8px 12px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        pointerEvents: 'auto',
+        boxShadow: '0 8px 18px rgba(0,0,0,0.12)'
+      }
+    },
+    !showControls && React.createElement('button', {
+      type: 'button',
+      className: 'btn btn-sm btn-warning',
+      onClick: onSelectBase,
+      disabled: netSelectionStage === 'selecting',
+      title: '基準面を選ぶ'
+    }, '基準面を選ぶ'),
+    showControls && React.createElement(
+      React.Fragment,
+      null,
+      React.createElement('span', { className: 'small text-muted' }, '自動展開'),
+      React.createElement(
+        'div',
+        { className: 'form-check form-switch m-0' },
+        React.createElement('input', {
+          className: 'form-check-input',
+          type: 'checkbox',
+          role: 'switch',
+          checked: isAuto,
+          onChange: (event) => onPlaybackModeChange(event.currentTarget.checked),
+          disabled: switchDisabled,
+          title: '自動展開',
+          'aria-label': '自動展開'
+        })
+      ),
+      isAuto && React.createElement('button', {
+        type: 'button',
+        className: 'btn btn-sm btn-outline-primary',
+        onClick: netStateName === 'open' ? onStartFold : onStartUnfold,
+        disabled: netStepState.isPlaying || !netVisible
+      }, netStateName === 'open' ? '折り畳む' : '開始'),
+      !isAuto && React.createElement(React.Fragment, null,
+        React.createElement('button', {
+          type: 'button',
+          className: 'btn btn-sm btn-outline-secondary',
+          onClick: onStepBackward,
+          disabled: !canStepBackward,
+          title: '前の面'
+        }, React.createElement(
+          'svg',
+          {
+            width: 16,
+            height: 16,
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 2,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true'
+          },
+          React.createElement('polyline', { points: '15 18 9 12 15 6' })
+        )),
+        React.createElement('button', {
+          type: 'button',
+          className: 'btn btn-sm btn-outline-secondary',
+          onClick: onStepForward,
+          disabled: !canStepForward,
+          title: '次の面'
+        }, React.createElement(
+          'svg',
+          {
+            width: 16,
+            height: 16,
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 2,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true'
+          },
+          React.createElement('polyline', { points: '9 18 15 12 9 6' })
+        ))
+      )
+    )
+  );
 }
 
 // --- SidePanel Component ---
@@ -56,6 +218,15 @@ export function SidePanel() {
   const [activePanel, setActivePanel] = useState<string | null>(null);
   const [activeSettingsPanel, setActiveSettingsPanel] = useState<string>('display'); // 'display', 'cuboid'
   const [netVisible, setNetVisible] = useState<boolean>(false);
+  const [uiMode, setUiMode] = useState<'rotate' | 'cut' | 'net'>('rotate');
+  const [netStepState, setNetStepState] = useState<NetStepState>({
+    mode: 'auto',
+    stepIndex: 0,
+    stepCount: 0,
+    isPlaying: false
+  });
+  const [netSelectionStage, setNetSelectionStage] = useState<'idle' | 'selecting' | 'selected'>('idle');
+  const [netStateName, setNetStateName] = useState<string>('closed');
 
   useEffect(() => {
     // Register global function to allow main.ts to update the mode
@@ -80,13 +251,45 @@ export function SidePanel() {
     if (engine && typeof engine.getNetVisible === 'function') {
       setNetVisible(!!engine.getNetVisible());
     }
+    if (engine && typeof engine.getUiMode === 'function') {
+      setUiMode(engine.getUiMode());
+    }
+    if (engine && typeof engine.getNetStepInfo === 'function') {
+      setNetStepState(engine.getNetStepInfo());
+    }
     globalThis.__setNetVisible = (visible: boolean) => {
       setNetVisible(!!visible);
     };
+    globalThis.__setNetStepState = (state: NetStepState) => {
+      setNetStepState(state);
+    };
+    globalThis.__setSidePanelUiMode = (mode) => {
+      setUiMode(mode);
+    };
     return () => {
       if (globalThis.__setNetVisible) delete globalThis.__setNetVisible;
+      if (globalThis.__setNetStepState) delete globalThis.__setNetStepState;
+      if (globalThis.__setSidePanelUiMode) delete globalThis.__setSidePanelUiMode;
     };
   }, []);
+
+  useEffect(() => {
+    if (uiMode !== 'net') {
+      setNetSelectionStage('idle');
+      return;
+    }
+    if (netVisible) {
+      setNetSelectionStage('selected');
+    } else if (netSelectionStage === 'selected') {
+      setNetSelectionStage('idle');
+    }
+  }, [uiMode, netVisible, netSelectionStage]);
+
+  useEffect(() => {
+    const engine = globalThis.__engine;
+    if (!engine || typeof engine.getNetStateName !== 'function') return;
+    setNetStateName(engine.getNetStateName() || 'closed');
+  }, [netVisible, netStepState]);
 
   const handleModeChange = (mode: string) => {
     if (mode === 'free') {
@@ -121,6 +324,49 @@ export function SidePanel() {
     }
   }, [panelOpen]);
 
+  const handleNetPlaybackToggle = (enabled: boolean) => {
+    const engine = globalThis.__engine;
+    if (!engine || typeof engine.setNetPlaybackMode !== 'function') return;
+    const nextMode = enabled ? 'auto' : 'step';
+    engine.setNetPlaybackMode(nextMode);
+  };
+
+  const handleNetStepForward = () => {
+    const engine = globalThis.__engine;
+    if (engine && typeof engine.stepNetForward === 'function') {
+      engine.stepNetForward();
+    }
+  };
+
+  const handleNetStepBackward = () => {
+    const engine = globalThis.__engine;
+    if (engine && typeof engine.stepNetBackward === 'function') {
+      engine.stepNetBackward();
+    }
+  };
+
+  const handleNetSelectionStart = () => {
+    const engine = globalThis.__engine;
+    if (engine && typeof engine.startNetSelection === 'function') {
+      setNetSelectionStage('selecting');
+      engine.startNetSelection();
+    }
+  };
+
+  const handleNetUnfoldStart = () => {
+    const engine = globalThis.__engine;
+    if (engine && typeof engine.startNetUnfold === 'function') {
+      engine.startNetUnfold();
+    }
+  };
+
+  const handleNetFoldStart = () => {
+    const engine = globalThis.__engine;
+    if (engine && typeof engine.startNetFold === 'function') {
+      engine.startNetFold();
+    }
+  };
+
   return React.createElement(
     'div',
     {
@@ -149,7 +395,7 @@ export function SidePanel() {
         mode: 'preset',
         currentMode: currentMode,
         onClick: handleModeChange,
-        icon: 'pencil'
+        icon: 'scissors'
       }),
       React.createElement(ModeButton, {
         mode: 'learning',
@@ -161,7 +407,7 @@ export function SidePanel() {
         mode: 'settings',
         currentMode: currentMode,
         onClick: handleModeChange,
-        icon: 'sliders'
+        icon: 'gear'
       })
     ),
 
@@ -218,7 +464,22 @@ export function SidePanel() {
             activePanel: activeSettingsPanel,
             onPanelChange: handleSettingsPanelChange
         }),
-    )
+    ),
+
+    React.createElement(NetPlaybackControls, {
+      uiMode: uiMode,
+      netVisible: netVisible,
+      netStepState: netStepState,
+      netStateName: netStateName,
+      netSelectionStage: netSelectionStage,
+      onSelectBase: handleNetSelectionStart,
+      onToggleNet: () => globalThis.__engine?.toggleNet?.(),
+      onPlaybackModeChange: handleNetPlaybackToggle,
+      onStepForward: handleNetStepForward,
+      onStepBackward: handleNetStepBackward,
+      onStartUnfold: handleNetUnfoldStart,
+      onStartFold: handleNetFoldStart
+    })
   );
 }
 
@@ -243,6 +504,16 @@ function Icon({ name }: { name: string }) {
         React.createElement('path', { d: 'M12 20h9' }),
         React.createElement('path', { d: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z' })
       );
+    case 'scissors':
+      return React.createElement(
+        'svg',
+        shared,
+        React.createElement('circle', { cx: 6, cy: 7, r: 3 }),
+        React.createElement('circle', { cx: 6, cy: 17, r: 3 }),
+        React.createElement('path', { d: 'M9 8l12-6' }),
+        React.createElement('path', { d: 'M9 16l12 6' }),
+        React.createElement('path', { d: 'M9 12h5' })
+      );
     case 'sparkle':
       return React.createElement(
         'svg',
@@ -262,6 +533,20 @@ function Icon({ name }: { name: string }) {
         shared,
         React.createElement('path', { d: 'M4.5 5.5c0-1 1-2 2.2-2H20v15.5H7.2c-1.2 0-2.2 1-2.2 2' }),
         React.createElement('path', { d: 'M4.5 5.5v13c0 1 1 2 2.2 2H20' })
+      );
+    case 'gear':
+      return React.createElement(
+        'svg',
+        shared,
+        React.createElement('circle', { cx: 12, cy: 12, r: 3 }),
+        React.createElement('path', { d: 'M12 2v3' }),
+        React.createElement('path', { d: 'M12 19v3' }),
+        React.createElement('path', { d: 'M4.2 4.2l2.1 2.1' }),
+        React.createElement('path', { d: 'M17.7 17.7l2.1 2.1' }),
+        React.createElement('path', { d: 'M2 12h3' }),
+        React.createElement('path', { d: 'M19 12h3' }),
+        React.createElement('path', { d: 'M4.2 19.8l2.1-2.1' }),
+        React.createElement('path', { d: 'M17.7 6.3l2.1-2.1' })
       );
     case 'sliders':
       return React.createElement(
@@ -598,10 +883,14 @@ function SettingsContent({ activePanel, onPanelChange }: { activePanel: string, 
 function DisplaySettingsPanel() {
   const [display, setDisplay] = useState<DisplayState | null>(null);
   const [showModal, setShowModal] = useState<boolean>(false);
+  const [animationSpecEnabled, setAnimationSpecEnabled] = useState<boolean>(true);
 
   useEffect(() => {
     if ((globalThis as any).__engine && typeof (globalThis as any).__engine.getDisplayState === 'function') {
       setDisplay((globalThis as any).__engine.getDisplayState());
+    }
+    if ((globalThis as any).__engine && typeof (globalThis as any).__engine.getAnimationSpecEnabled === 'function') {
+      setAnimationSpecEnabled(!!(globalThis as any).__engine.getAnimationSpecEnabled());
     }
     (globalThis as any).__setDisplayState = (next: DisplayState | null) => {
       setDisplay(next || null);
@@ -620,6 +909,13 @@ function DisplaySettingsPanel() {
     }
   };
 
+  const updateAnimationSpecEnabled = (enabled: boolean) => {
+    setAnimationSpecEnabled(enabled);
+    if ((globalThis as any).__engine && typeof (globalThis as any).__engine.setAnimationSpecEnabled === 'function') {
+      (globalThis as any).__engine.setAnimationSpecEnabled(enabled);
+    }
+  };
+
   if (!display) return null;
 
   return React.createElement(
@@ -632,6 +928,14 @@ function DisplaySettingsPanel() {
         onChange: (e) => updateDisplayState({ showVertexLabels: e.target.checked })
       }),
       React.createElement('label', { className: 'form-check-label' }, '頂点ラベルを表示')
+    ),
+    React.createElement('div', { className: 'form-check form-switch mb-2' },
+      React.createElement('input', {
+        className: 'form-check-input', type: 'checkbox',
+        checked: animationSpecEnabled,
+        onChange: (e) => updateAnimationSpecEnabled(e.target.checked)
+      }),
+      React.createElement('label', { className: 'form-check-label' }, 'AnimationSpec を使用（Net）')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
@@ -701,6 +1005,49 @@ function DisplaySettingsPanel() {
           React.createElement('option', { value: 'hidden' }, '表示しない')
         )
       ),
+    React.createElement('div', { className: 'mb-3' },
+      React.createElement('label', { className: 'form-label small mb-1' }, '面の色'),
+      React.createElement('div', { className: 'form-check' },
+        React.createElement('input', {
+          className: 'form-check-input',
+          type: 'radio',
+          name: 'faceColorTheme',
+          checked: (display.faceColorTheme || 'blue') === 'blue',
+          onChange: () => updateDisplayState({ faceColorTheme: 'blue' })
+        }),
+        React.createElement('label', { className: 'form-check-label' }, '青系')
+      ),
+      React.createElement('div', { className: 'form-check' },
+        React.createElement('input', {
+          className: 'form-check-input',
+          type: 'radio',
+          name: 'faceColorTheme',
+          checked: (display.faceColorTheme || 'blue') === 'red',
+          onChange: () => updateDisplayState({ faceColorTheme: 'red' })
+        }),
+        React.createElement('label', { className: 'form-check-label' }, '赤（ピンク）系')
+      ),
+      React.createElement('div', { className: 'form-check' },
+        React.createElement('input', {
+          className: 'form-check-input',
+          type: 'radio',
+          name: 'faceColorTheme',
+          checked: (display.faceColorTheme || 'blue') === 'green',
+          onChange: () => updateDisplayState({ faceColorTheme: 'green' })
+        }),
+        React.createElement('label', { className: 'form-check-label' }, '緑系')
+      ),
+      React.createElement('div', { className: 'form-check' },
+        React.createElement('input', {
+          className: 'form-check-input',
+          type: 'radio',
+          name: 'faceColorTheme',
+          checked: (display.faceColorTheme || 'blue') === 'colorful',
+          onChange: () => updateDisplayState({ faceColorTheme: 'colorful' })
+        }),
+        React.createElement('label', { className: 'form-check-label' }, 'カラフル')
+      )
+    ),
     React.createElement('button', {
       className: 'btn btn-outline-secondary btn-sm mt-3',
       onClick: () => setShowModal(true)

@@ -14,6 +14,13 @@ export class Cube {
   
   // Storage for Three.js objects mapped by structural IDs
   faceMeshes: Map<FaceID, THREE.Mesh>;
+  faceOutlines: Map<FaceID, THREE.LineSegments>;
+  faceHiddenOutlines: Map<FaceID, THREE.LineSegments>;
+  faceOutlineVisible: boolean;
+  cutFaceVisible: boolean;
+  faceColorCache: Map<string, number>;
+  faceColorTheme: 'blue' | 'red' | 'green' | 'colorful';
+  faceColorPalettes: Record<string, number[]>;
   edgeLines: Map<EdgeID, THREE.Line>;
   vertexHitboxes: Map<VertexID, THREE.Mesh>;
   edgeHitboxes: Map<EdgeID, THREE.Mesh>;
@@ -70,6 +77,31 @@ export class Cube {
     this.displayLabelMap = null;
 
     this.faceMeshes = new Map();
+    this.faceOutlines = new Map();
+    this.faceHiddenOutlines = new Map();
+    this.faceOutlineVisible = false;
+    this.cutFaceVisible = true;
+    this.faceColorCache = new Map();
+    this.faceColorTheme = 'blue';
+    this.faceColorPalettes = {
+        blue: [0xc6dbef, 0x9ecae1, 0x6baed6, 0x3182bd, 0x9ecae1, 0x6baed6],
+        red: [0xfcbba1, 0xfc9272, 0xfb6a4a, 0xde2d26, 0xfc9272, 0xfb6a4a],
+        green: [0xc7e9c0, 0xa1d99b, 0x74c476, 0x238b45, 0xa1d99b, 0x74c476],
+        colorful: [
+          0xa6cee3,
+          0xb2df8a,
+          0xfdbf6f,
+          0xcab2d6,
+          0xffffb3,
+          0xb3de69,
+          0xfccde5,
+          0x8dd3c7,
+          0xbebada,
+          0xfb8072,
+          0x80b1d3,
+          0xfed9a6
+        ]
+    };
     this.edgeLines = new Map();
     this.vertexHitboxes = new Map();
     this.edgeHitboxes = new Map();
@@ -87,6 +119,20 @@ export class Cube {
 
   // Cache for the last synced model state to avoid redundant updates
   private lastModelHash: string | null = null;
+
+  private computeSolidCenter(ssot: ObjectModel['ssot']) {
+    if (!this.resolver) return new THREE.Vector3();
+    const center = new THREE.Vector3();
+    let count = 0;
+    Object.keys(ssot.vertices).forEach((vertexId) => {
+      const pos = this.resolver!.resolveVertex(vertexId);
+      if (!pos) return;
+      center.add(pos);
+      count += 1;
+    });
+    if (count === 0) return new THREE.Vector3();
+    return center.divideScalar(count);
+  }
 
   /**
    * Main entry point for updating the 3D scene from the ObjectModel.
@@ -122,12 +168,28 @@ export class Cube {
    * Applies unfolding/folding transformation to faces based on a NetPlan.
    * Moves faces relative to the root face.
    */
-  applyNetPlan(plan: any, progress: number) {
+  applyNetPlan(
+    plan: any,
+    progress: number,
+    faceProgress?: Map<FaceID, number> | Record<string, number>
+  ) {
     if (!plan || !this.resolver) return;
 
     const { rootFaceId, hinges } = plan;
+    this.faceMeshes.forEach(mesh => {
+      mesh.position.set(0, 0, 0);
+      mesh.quaternion.set(0, 0, 0, 1);
+    });
     // Map to store world poses of each face during unfolding
     const worldPoses = new Map<string, { position: THREE.Vector3, quaternion: THREE.Quaternion }>();
+    const progressForFace = (faceId: FaceID) => {
+      if (!faceProgress) return progress;
+      if (faceProgress instanceof Map) {
+        return faceProgress.get(faceId) ?? 0;
+      }
+      const value = faceProgress[faceId];
+      return typeof value === 'number' ? value : 0;
+    };
 
     // Root face stays at origin (local frame)
     worldPoses.set(rootFaceId, {
@@ -160,6 +222,8 @@ export class Cube {
       let angle = Math.PI / 2; // Default fallback
       let axis = edge.end.clone().sub(edge.start).normalize();
 
+      const faceProgressValue = progressForFace(hinge.childFaceId);
+
       if (parentFaceInfo && childFaceInfo) {
           const np = parentFaceInfo.normal;
           const nc = childFaceInfo.normal;
@@ -174,9 +238,9 @@ export class Cube {
           const testNc = nc.clone().applyQuaternion(testRot);
           const sign = np.dot(testNc) > dot ? 1 : -1;
           
-          angle = sign * unfoldAngle * progress;
+          angle = sign * unfoldAngle * faceProgressValue;
       } else {
-          angle = (Math.PI / 2) * progress;
+          angle = (Math.PI / 2) * faceProgressValue;
       }
       
       const qRot = new THREE.Quaternion().setFromAxisAngle(axis, angle);
@@ -217,6 +281,7 @@ export class Cube {
   private syncFaces(model: ObjectModel) {
     const { ssot, presentation } = model;
     const currentIds = new Set(Object.keys(ssot.faces));
+    const solidCenter = this.computeSolidCenter(ssot);
 
     // Remove old faces
     for (const [id, mesh] of this.faceMeshes) {
@@ -224,6 +289,19 @@ export class Cube {
         this.scene.remove(mesh);
         mesh.geometry.dispose();
         this.faceMeshes.delete(id);
+
+        const outline = this.faceOutlines.get(id);
+        if (outline) {
+            mesh.remove(outline);
+            outline.geometry.dispose();
+            this.faceOutlines.delete(id);
+        }
+        const hiddenOutline = this.faceHiddenOutlines.get(id);
+        if (hiddenOutline) {
+            mesh.remove(hiddenOutline);
+            hiddenOutline.geometry.dispose();
+            this.faceHiddenOutlines.delete(id);
+        }
         
         const label = this.faceLabels.get(id);
         if (label) {
@@ -240,27 +318,98 @@ export class Cube {
       
       if (vertices.length < 3) return;
 
-      const geometry = this.createFaceGeometry(vertices);
+      const geometry = this.createFaceGeometry(vertices, solidCenter);
       const facePres = presentation.faces[face.id];
-      const material = this.createFaceMaterial(facePres);
+      const sourceFaceId = facePres?.sourceFaceId || null;
+      const material = this.createFaceMaterial(face.id, facePres, sourceFaceId);
+      const isCutFace = !!facePres?.isCutFace;
+      const isOriginalFace = !!facePres?.isOriginalFace;
+      const labelSourceFaceId = (isOriginalFace && sourceFaceId) ? sourceFaceId : face.id;
 
       if (!mesh) {
         mesh = new THREE.Mesh(geometry, material);
-        mesh.userData = { type: 'face', faceId: face.id };
+        mesh.userData = { type: 'face', faceId: face.id, isCutFace, sourceFaceId: labelSourceFaceId };
         this.scene.add(mesh);
         this.faceMeshes.set(face.id, mesh);
       } else {
         mesh.geometry.dispose();
         mesh.geometry = geometry;
         mesh.material = material;
+        mesh.userData = { type: 'face', faceId: face.id, isCutFace, sourceFaceId: labelSourceFaceId };
         // Reset transform since geometry is world-space
         mesh.position.set(0, 0, 0);
         mesh.quaternion.set(0, 0, 0, 1);
       }
+      mesh.visible = !isCutFace || this.cutFaceVisible;
 
       // Sync labels
-      this.syncFaceLabel(face.id, vertices, presentation.display.showFaceLabels);
+      this.syncFaceLabel(
+        face.id,
+        vertices,
+        presentation.display.showFaceLabels,
+        isCutFace,
+        mesh.visible,
+        labelSourceFaceId
+      );
+
+      // Sync outline
+      let outline = this.faceOutlines.get(face.id);
+      let hiddenOutline = this.faceHiddenOutlines.get(face.id);
+      const edgesGeometry = new THREE.EdgesGeometry(geometry);
+      if (!outline) {
+          outline = new THREE.LineSegments(
+              edgesGeometry,
+              new THREE.LineBasicMaterial({
+                  color: 0xcccccc,
+                  transparent: true,
+                  opacity: 0.6,
+                  depthWrite: false
+              })
+          );
+          outline.renderOrder = 2;
+          outline.visible = this.faceOutlineVisible;
+          mesh.add(outline);
+          this.faceOutlines.set(face.id, outline);
+      } else {
+          outline.geometry.dispose();
+          outline.geometry = edgesGeometry;
+          outline.visible = this.faceOutlineVisible;
+      }
+      if (!hiddenOutline) {
+          const hiddenGeometry = edgesGeometry.clone();
+          const hiddenMaterial = new THREE.LineDashedMaterial({
+              color: 0xaaaaaa,
+              transparent: true,
+              opacity: 0.4,
+              dashSize: 0.8,
+              gapSize: 0.6,
+              depthWrite: false,
+              depthTest: false
+          });
+          hiddenOutline = new THREE.LineSegments(hiddenGeometry, hiddenMaterial);
+          hiddenOutline.computeLineDistances();
+          hiddenOutline.renderOrder = 1;
+          hiddenOutline.visible = this.faceOutlineVisible;
+          mesh.add(hiddenOutline);
+          this.faceHiddenOutlines.set(face.id, hiddenOutline);
+      } else {
+          hiddenOutline.geometry.dispose();
+          const hiddenGeometry = edgesGeometry.clone();
+          hiddenOutline.geometry = hiddenGeometry;
+          hiddenOutline.computeLineDistances();
+          hiddenOutline.visible = this.faceOutlineVisible;
+      }
     });
+  }
+
+  setFaceOutlineVisible(visible: boolean) {
+      this.faceOutlineVisible = !!visible;
+      this.faceOutlines.forEach(outline => {
+          outline.visible = this.faceOutlineVisible;
+      });
+      this.faceHiddenOutlines.forEach(outline => {
+          outline.visible = this.faceOutlineVisible;
+      });
   }
 
   private syncEdges(model: ObjectModel) {
@@ -354,23 +503,37 @@ export class Cube {
 
       // Sprite
       const pres = presentation.vertices[vertex.id];
-      const label = pres?.label || vertex.id.replace('V:', '');
-      this.syncVertexLabel(vertex.id, pos, label, presentation.display.showVertexLabels);
+      const isCutPoint = !!pres?.isCutPoint;
+      const hasLabel = typeof pres?.label === 'string' && pres.label.length > 0;
+      const label = hasLabel ? pres!.label! : (isCutPoint ? '' : vertex.id.replace('V:', ''));
+      const visible = presentation.display.showVertexLabels && (hasLabel || !isCutPoint);
+      this.syncVertexLabel(vertex.id, pos, label, visible);
     });
   }
 
   // --- Helper Methods ---
 
-  private createFaceGeometry(vertices: THREE.Vector3[]) {
+  private createFaceGeometry(vertices: THREE.Vector3[], solidCenter: THREE.Vector3) {
     const geometry = new THREE.BufferGeometry();
     const center = vertices.reduce((acc, v) => acc.add(v), new THREE.Vector3()).divideScalar(vertices.length);
-    
+    const outward = center.clone().sub(solidCenter).normalize();
+    const oriented = vertices.slice();
+    if (oriented.length >= 3) {
+      const normal = new THREE.Vector3()
+        .subVectors(oriented[1], oriented[0])
+        .cross(new THREE.Vector3().subVectors(oriented[2], oriented[0]))
+        .normalize();
+      if (normal.dot(outward) < 0) {
+        oriented.reverse();
+      }
+    }
+
     // Simplistic triangulation for convex polygons (common in cube cutting)
     const positions: number[] = [];
-    for (let i = 1; i < vertices.length - 1; i++) {
-      positions.push(vertices[0].x, vertices[0].y, vertices[0].z);
-      positions.push(vertices[i].x, vertices[i].y, vertices[i].z);
-      positions.push(vertices[i + 1].x, vertices[i + 1].y, vertices[i + 1].z);
+    for (let i = 1; i < oriented.length - 1; i++) {
+      positions.push(oriented[0].x, oriented[0].y, oriented[0].z);
+      positions.push(oriented[i].x, oriented[i].y, oriented[i].z);
+      positions.push(oriented[i + 1].x, oriented[i + 1].y, oriented[i + 1].z);
     }
     
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -378,10 +541,80 @@ export class Cube {
     return geometry;
   }
 
-  private createFaceMaterial(pres?: any) {
+  private getFaceBaseColor(faceId: FaceID, pres?: any, sourceFaceId?: FaceID | null) {
+    if (pres?.isCutFace) return 0xffcccc;
+    const baseId = sourceFaceId || faceId;
+    const theme = this.faceColorTheme || 'colorful';
+    const cacheKey = `${theme}:${baseId}`;
+    const cached = this.faceColorCache.get(cacheKey);
+    if (typeof cached === 'number') return cached;
+    const palette = this.getFaceThemePalette(theme);
+    const groupIndex = this.getFaceGroupIndex(baseId);
+    let color = 0xffffff;
+    if (groupIndex !== null) {
+      color = palette[groupIndex % palette.length];
+    } else {
+      let hash = 0;
+      for (let i = 0; i < baseId.length; i++) {
+        hash = ((hash << 5) - hash) + baseId.charCodeAt(i);
+        hash |= 0;
+      }
+      const index = Math.abs(hash) % palette.length;
+      color = palette[index];
+    }
+    this.faceColorCache.set(cacheKey, color);
+    return color;
+  }
+
+  private getFaceThemePalette(theme: string) {
+    return this.faceColorPalettes[theme] || this.faceColorPalettes.colorful;
+  }
+
+  private getFaceGroupIndex(faceId: FaceID): number | null {
+    const groups: Record<string, number> = {
+      'F:0-1-5-4': 2,
+      'F:2-3-7-6': 2,
+      'F:4-5-6-7': 1,
+      'F:0-3-2-1': 1,
+      'F:0-4-7-3': 0,
+      'F:1-2-6-5': 0
+    };
+    if (Object.prototype.hasOwnProperty.call(groups, faceId)) {
+      return groups[faceId];
+    }
+    return null;
+  }
+
+  private applyFaceBaseColor(faceId: FaceID) {
+    const mesh = this.faceMeshes.get(faceId);
+    if (!mesh) return;
+    const material = mesh.material;
+    if (!(material instanceof THREE.MeshBasicMaterial)) return;
+    const isCutFace = !!mesh.userData?.isCutFace;
+    const sourceFaceId = mesh.userData?.sourceFaceId || null;
+    const color = this.getFaceBaseColor(faceId, { isCutFace }, sourceFaceId);
+    material.color.setHex(color);
+    material.needsUpdate = true;
+  }
+
+  resetFaceColor(faceId: FaceID) {
+    this.applyFaceBaseColor(faceId);
+  }
+
+  setFaceColorTheme(theme: 'blue' | 'red' | 'green' | 'colorful') {
+    const next = theme || 'colorful';
+    if (this.faceColorTheme === next) return;
+    this.faceColorTheme = next;
+    this.faceColorCache.clear();
+    this.faceMeshes.forEach((_, faceId) => {
+      this.applyFaceBaseColor(faceId);
+    });
+  }
+
+  private createFaceMaterial(faceId: FaceID, pres?: any, sourceFaceId?: FaceID | null) {
     const isCutFace = pres?.isCutFace;
-    return new THREE.MeshPhongMaterial({
-      color: isCutFace ? 0xffcccc : 0x66ccff,
+    return new THREE.MeshBasicMaterial({
+      color: this.getFaceBaseColor(faceId, pres, sourceFaceId),
       transparent: true,
       opacity: 0.4,
       depthWrite: false,
@@ -390,18 +623,47 @@ export class Cube {
     });
   }
 
-  private syncFaceLabel(id: FaceID, vertices: THREE.Vector3[], visible: boolean) {
+  private getFaceLabelText(id: FaceID, isCutFace: boolean, sourceFaceId?: FaceID | null) {
+      if (isCutFace) return '切断面';
+      const baseId = sourceFaceId || id;
+      const labels: Record<string, string> = {
+          'F:0-1-5-4': '前',
+          'F:2-3-7-6': '後',
+          'F:4-5-6-7': '上',
+          'F:0-3-2-1': '下',
+          'F:0-4-7-3': '左',
+          'F:1-2-6-5': '右'
+      };
+      return labels[baseId] || baseId.replace('F:', '');
+  }
+
+  private syncFaceLabel(
+    id: FaceID,
+    vertices: THREE.Vector3[],
+    visible: boolean,
+    isCutFace: boolean,
+    meshVisible: boolean,
+    sourceFaceId: FaceID | null
+  ) {
       let label = this.faceLabels.get(id);
       const center = vertices.reduce((acc, v) => acc.add(v), new THREE.Vector3()).divideScalar(vertices.length);
-      
-      if (!label) {
-          // Use a placeholder or derive name from FaceID
-          label = createLabel(id.replace('F:', 'Face '), this.size / 8, 'rgba(0,0,0,0.5)');
+      const text = this.getFaceLabelText(id, isCutFace, sourceFaceId);
+
+      if (!label || label.userData?.labelText !== text) {
+          if (label) {
+              this.scene.remove(label);
+          }
+          label = createLabel(text, this.size / 8, 'rgba(0,0,0,0.5)');
+          label.userData = { labelText: text, baseVisible: visible, isCutFace };
           this.scene.add(label);
           this.faceLabels.set(id, label);
       }
+      if (label.userData) {
+          label.userData.baseVisible = visible;
+          label.userData.isCutFace = isCutFace;
+      }
       label.position.copy(center);
-      label.visible = visible;
+      label.visible = visible && meshVisible && (!isCutFace || this.cutFaceVisible);
   }
 
   private syncEdgeHitbox(id: EdgeID, v0: THREE.Vector3, v1: THREE.Vector3) {
@@ -430,9 +692,14 @@ export class Cube {
       let label = this.edgeLabels.get(id);
       const center = v0.clone().add(v1).multiplyScalar(0.5);
       const length = v0.distanceTo(v1);
+      const text = `${length.toFixed(0)}cm`;
 
-      if (!label) {
-          label = createLabel(`${length.toFixed(0)}cm`, this.size / 15);
+      if (!label || label.userData?.labelText !== text) {
+          if (label) {
+              this.scene.remove(label);
+          }
+          label = createLabel(text, this.size / 15);
+          label.userData = { labelText: text };
           this.scene.add(label);
           this.edgeLabels.set(id, label);
       }
@@ -458,7 +725,14 @@ export class Cube {
   }
 
   toggleFaceLabels(visible: boolean) {
-    this.faceLabels.forEach(l => l.visible = visible);
+    this.faceLabels.forEach((label, faceId) => {
+      const mesh = this.faceMeshes.get(faceId);
+      const isCutFace = !!mesh?.userData?.isCutFace;
+      if (label.userData) {
+        label.userData.baseVisible = visible;
+      }
+      label.visible = visible && (mesh ? mesh.visible : true) && (!isCutFace || this.cutFaceVisible);
+    });
   }
 
   setEdgeLabelMode(mode: 'visible' | 'popup' | 'hidden') {
@@ -471,9 +745,29 @@ export class Cube {
       if (label) label.visible = visible;
   }
 
+  setCutFaceVisible(visible: boolean) {
+      this.cutFaceVisible = !!visible;
+      this.faceMeshes.forEach(mesh => {
+          const isCutFace = !!mesh.userData?.isCutFace;
+          if (isCutFace) {
+              mesh.visible = this.cutFaceVisible;
+          }
+      });
+      this.faceLabels.forEach((label, faceId) => {
+          const mesh = this.faceMeshes.get(faceId);
+          const isCutFace = !!mesh?.userData?.isCutFace;
+          if (isCutFace) {
+              const baseVisible = !!label.userData?.baseVisible;
+              const meshVisible = mesh ? mesh.visible : this.cutFaceVisible;
+              label.visible = this.cutFaceVisible && baseVisible && meshVisible;
+          }
+      });
+  }
+
   toggleTransparency(transparent: boolean) {
     this.faceMeshes.forEach(mesh => {
-      const mat = mesh.material as THREE.MeshPhongMaterial;
+      const mat = mesh.material;
+      if (!(mat instanceof THREE.MeshBasicMaterial)) return;
       mat.transparent = transparent;
       mat.opacity = transparent ? 0.4 : 1.0;
       mat.depthWrite = !transparent;
@@ -546,6 +840,9 @@ export class Cube {
   }
   setVertexLabelMap(labelMap: any) {
       this.displayLabelMap = labelMap;
+  }
+  getVertexLabelMap() {
+      return this.displayLabelMap || null;
   }
   getDisplayLabelByIndex(index: number) { 
       return this.displayLabelMap ? this.displayLabelMap[`V:${index}`] : `V:${index}`; 

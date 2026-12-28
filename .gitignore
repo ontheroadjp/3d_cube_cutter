@@ -8,13 +8,16 @@ node_modules/
 package-lock.json
 coverage/
 dist/
+supabase/
+sample/
+images/*
+!images/kokuban_9slice.png
 .env
 .env.*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-
 
 # core-toolkit-for-claude (install.sh)
 .claude/commands/
