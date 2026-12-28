@@ -1,0 +1,44 @@
+# プロジェクト概要
+
+Status: Active
+Summary: 目的・技術スタック・主要機能と、その提供状態の一覧。
+
+## 目的
+
+中学受験算数の「立体の切断」を、ブラウザ上で動かして理解するための学習支援アプリ（根拠: `package.json:4`、`README.ja.md:3`）。設計理由は `docs/L0_concept/concept.md` を参照する。
+
+## 構成
+
+サーバー側の処理や DB サーバーを持たない静的な Web アプリである。`index.html` が `dist/main.js` を ES module として読み込む（根拠: `index.html:299`）。
+ユーザープリセットはブラウザの IndexedDB に保存するため、データは端末のブラウザ内に留まる（根拠: `js/storage/storageAdapter.ts:16-43`）。
+
+## 技術スタック
+
+| 領域 | 採用技術 | 根拠 |
+|---|---|---|
+| 言語 | TypeScript（ES2020 / ES module） | `tsconfig.json:3-5` |
+| 3D 描画 | Three.js | `main.ts:1` |
+| 立体演算（CSG） | three-bvh-csg | `js/cutter/CutCSG.ts:2` |
+| UI | React（JSX を使わず `createElement`）、Bootstrap | `js/ui/reactApp.ts:1-2`、`index.html:7` |
+| テスト | Vitest + jsdom | `vitest.config.js:4-7` |
+| パッケージ管理 | npm | `package-lock.json`、`Dockerfile:4` |
+| 開発環境 | Docker Compose（Node.js 24 + nginx） | `Dockerfile:1`、`compose.yaml:21-22` |
+
+ブラウザ実行時とテスト時では依存ライブラリの取得元と版が異なる。詳細は `docs/L3_implementation/specification_summary.md` の「実行時依存の二重構成」を参照する。
+
+## 主要機能
+
+| 機能 | 内容 | 根拠 |
+|---|---|---|
+| 切断 | 頂点または辺上の点を3つ選ぶと自動で切断する | `main.ts:799-829` |
+| 切断の反転 | 残す側と取り除く側を入れ替える | `main.ts:2251-2258` |
+| 標準プリセット | 三角形・四角形・多角形の代表的な切断を再現する | `js/presets/presetData.ts:3-58` |
+| ユーザープリセット | 切断と表示の状態を保存・適用・編集・削除する | `main.ts:1443-1511` |
+| 展開図 | 選んだ基準面から面を開閉する。自動再生とステップ再生がある | `main.ts:2575-2691`、`main.ts:1701` |
+| 解説文 | 切断点と切断面の形を文章で示す | `js/education/explanationGenerator.ts:98-128` |
+| 表示設定 | ラベル、透明度、切断面、面の色などを切り替える | `js/ui/side_panel.ts:883-1058` |
+
+次の機能は、コードがあっても画面から利用できない、または効果がない。
+
+- **学習モード**: 段階的な解説の処理は `main.ts:1161-1315` にあるが、パネルの表示は「準備中」のみである（根拠: `js/ui/side_panel.ts:851-859`）。問題データ `js/education/problemBank.ts` を読み込むモジュールもない。
+- **寸法の変更**: 入力パネルはあるが、呼び出し先の `Cube.createCube` が空実装のため寸法は変わらない（根拠: `main.ts:1395-1402`、`js/Cube.ts:837-840`）。

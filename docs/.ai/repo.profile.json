@@ -1,0 +1,40 @@
+{
+  "repo_id": "ontheroadjp/3d_cube_cutter",
+  "package_manager": "npm",
+  "languages": ["typescript"],
+  "entrypoints": {
+    "html": "index.html",
+    "app": "main.ts"
+  },
+  "doc_roots": [
+    "docs/L0_concept",
+    "docs/L1_project",
+    "docs/L2_development",
+    "docs/L3_implementation",
+    "docs/L0_philosophy",
+    "docs/L1_specification",
+    "docs/L2_implementation"
+  ],
+  "commands": {
+    "install": "npm install",
+    "build": "npm run build",
+    "typecheck": "npm run typecheck",
+    "test": "npm test",
+    "dev": "docker compose up -d --build",
+    "dev_stop": "docker compose down",
+    "test_in_container": "docker compose exec app npm test",
+    "docs_validate": "python3 scripts/validate_docs.py",
+    "docs_index": "python3 scripts/generate_docs_index.py"
+  },
+  "ci": {
+    "workflows": [".github/workflows/ci-gate.yml"]
+  },
+  "generated_paths": [
+    "dist/*",
+    "docs/DOCS_INDEX.md"
+  ],
+  "primary_docs": {
+    "investigation": "docs/L3_implementation/specification_summary.md",
+    "structure": "docs/L1_project/repository_structure.md"
+  }
+}

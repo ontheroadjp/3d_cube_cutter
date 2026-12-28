@@ -74,3 +74,17 @@ workflow や skill 内の `commands/<name>.md`・`templates/<name>.md`・`playbo
 - ブランチの強制削除（`git branch -D`）
 - その他、不可逆または共有状態に影響する git 操作
 <!-- END core-toolkit-for-claude (install.sh) -->
+
+## Local Tooling Environment
+
+Observed by /init-docs:
+- gh: 2.102.0
+- gh auth: logged in (github.com; `repo` and `workflow` scopes available)
+- node: v24.16.0
+- npm: 11.13.0
+- Node runtime manager hints: mise (active; no version file in this repository), `~/.nvm` also present
+
+Notes:
+- If `gh` operations fail with API schema or compatibility errors, check `gh --version` first. Prefer upgrading `gh` when possible; if upgrading is impossible, use an equivalent `gh api` REST call or GitHub Web UI for the affected operation.
+- Before npm operations, run `node --version` and `npm --version` to confirm Node.js and npm are available in the current shell. This also initializes Node.js in lazy-loaded runtime manager environments such as nvm.
+- Do not install or upgrade `gh`, Node.js, or npm automatically without explicit user confirmation.
