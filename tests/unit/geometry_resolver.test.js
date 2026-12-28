@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GeometryResolver } from '../../dist/js/geometry/GeometryResolver.js';
-import { getDefaultIndexMap } from '../../dist/js/geometry/indexMap.js';
+import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
+import { getDefaultIndexMap } from '../../js/geometry/indexMap.js';
 
 describe('GeometryResolver', () => {
   it('should resolve vertex positions from indexMap', () => {

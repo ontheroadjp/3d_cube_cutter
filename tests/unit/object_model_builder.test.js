@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
-vi.mock('../../dist/js/utils.js', () => ({
+vi.mock('../../js/utils.js', () => ({
   createLabel: () => new THREE.Sprite(),
 }));
 
-import { Cube } from '../../dist/js/Cube.js';
-import { GeometryResolver } from '../../dist/js/geometry/GeometryResolver.js';
-import { buildObjectModelData } from '../../dist/js/model/objectModelBuilder.js';
-import { buildCubeStructure } from '../../dist/js/structure/structureModel.js';
-import { getDefaultIndexMap } from '../../dist/js/geometry/indexMap.js';
+import { Cube } from '../../js/Cube.js';
+import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
+import { buildObjectModelData } from '../../js/model/objectModelBuilder.js';
+import { buildCubeStructure } from '../../js/structure/structureModel.js';
+import { getDefaultIndexMap } from '../../js/geometry/indexMap.js';
 
 describe('object model builder', () => {
   it('builds a solid model from structure and resolver', () => {

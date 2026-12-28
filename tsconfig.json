@@ -16,7 +16,6 @@
     "main.ts"
   ],
   "exclude": [
-    "lib/**",
     "dist/**",
     "tests/**"
   ]

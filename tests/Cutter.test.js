@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
-vi.mock('../dist/js/utils.js', () => ({
+vi.mock('../js/utils.js', () => ({
     createLabel: vi.fn(() => ({
         position: {
             copy: vi.fn(function() { return this; }),
@@ -28,12 +28,12 @@ vi.mock('../dist/js/utils.js', () => ({
     }))
 }));
 
-import { Cutter } from '../dist/js/Cutter.js';
-import { Cube } from '../dist/js/Cube.js';
-import { GeometryResolver } from '../dist/js/geometry/GeometryResolver.js';
-import { buildUserPresetState } from '../dist/js/presets/userPresetState.js';
-import { buildCubeStructure } from '../dist/js/structure/structureModel.js';
-import { getDefaultIndexMap } from '../dist/js/geometry/indexMap.js';
+import { Cutter } from '../js/Cutter.js';
+import { Cube } from '../js/Cube.js';
+import { GeometryResolver } from '../js/geometry/GeometryResolver.js';
+import { buildUserPresetState } from '../js/presets/userPresetState.js';
+import { buildCubeStructure } from '../js/structure/structureModel.js';
+import { getDefaultIndexMap } from '../js/geometry/indexMap.js';
 
 const createTestScene = () => {
     const scene = new THREE.Scene();

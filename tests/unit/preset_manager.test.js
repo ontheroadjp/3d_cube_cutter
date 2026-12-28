@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
-import { PresetManager } from '../../dist/js/presets/PresetManager.js';
-import { PRESETS } from '../../dist/js/presets/presetData.js';
+import { PresetManager } from '../../js/presets/PresetManager.js';
+import { PRESETS } from '../../js/presets/presetData.js';
 
 describe('PresetManager', () => {
   it('should apply snapId presets through selection manager', () => {

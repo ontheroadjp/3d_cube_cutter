@@ -5,16 +5,16 @@ services:
     volumes:
       - ./main.ts:/app/main.ts:ro
       - ./js:/app/js:ro
-      - ./lib:/app/lib:ro
+      - ./images:/app/images:ro
       - ./tsconfig.json:/app/tsconfig.json:ro
-      - ./tsconfig.build.json:/app/tsconfig.build.json:ro
+      - ./vite.config.js:/app/vite.config.js:ro
       - ./vitest.config.js:/app/vitest.config.js:ro
       - ./tests:/app/tests:ro
       - ./scripts:/app/scripts:ro
       - ./index.html:/app/index.html:ro
       - dist:/app/dist
     healthcheck:
-      test: ["CMD", "test", "-s", "/app/dist/main.js"]
+      test: ["CMD", "test", "-s", "/app/dist/index.html"]
       interval: 2s
       retries: 30
 
@@ -26,10 +26,7 @@ services:
     ports:
       - "127.0.0.1:18080:80"
     volumes:
-      - ./index.html:/usr/share/nginx/html/index.html:ro
-      - ./lib:/usr/share/nginx/html/lib:ro
-      - ./images/kokuban_9slice.png:/usr/share/nginx/html/images/kokuban_9slice.png:ro
-      - dist:/usr/share/nginx/html/dist:ro
+      - dist:/usr/share/nginx/html:ro
 
 volumes:
   dist:

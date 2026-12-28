@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
-vi.mock('../../dist/js/utils.js', () => ({
+vi.mock('../../js/utils.js', () => ({
   createLabel: () => new THREE.Sprite(),
 }));
 
-import { Cube } from '../../dist/js/Cube.js';
+import { Cube } from '../../js/Cube.js';
 
 describe('Cube', () => {
   it('should resolve snap point ids from labels', () => {

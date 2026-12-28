@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
-vi.mock('../../dist/js/utils.js', () => ({
+vi.mock('../../js/utils.js', () => ({
   createLabel: () => new THREE.Sprite(),
 }));
 
-import { Cube } from '../../dist/js/Cube.js';
-import { GeometryResolver } from '../../dist/js/geometry/GeometryResolver.js';
-import { UIManager } from '../../dist/js/UIManager.js';
-import { ObjectModelManager } from '../../dist/js/model/objectModelManager.js';
+import { Cube } from '../../js/Cube.js';
+import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
+import { UIManager } from '../../js/UIManager.js';
+import { ObjectModelManager } from '../../js/model/objectModelManager.js';
 
 describe('object model manager', () => {
   it('builds and updates display state', () => {

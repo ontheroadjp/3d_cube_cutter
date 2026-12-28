@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { IndexedDbStorageAdapter, NoopStorageAdapter } from '../../dist/js/storage/storageAdapter.js';
+import { IndexedDbStorageAdapter, NoopStorageAdapter } from '../../js/storage/storageAdapter.js';
 
 const createFakeIndexedDB = () => {
   const databases = new Map();

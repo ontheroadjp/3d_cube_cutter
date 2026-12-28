@@ -1,8 +1,8 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { NetManager } from '../../dist/js/net/NetManager.js';
-import { GeometryResolver } from '../../dist/js/geometry/GeometryResolver.js';
-import { getDefaultIndexMap } from '../../dist/js/geometry/indexMap.js';
-import { buildCubeStructure } from '../../dist/js/structure/structureModel.js';
+import { NetManager } from '../../js/net/NetManager.js';
+import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
+import { getDefaultIndexMap } from '../../js/geometry/indexMap.js';
+import { buildCubeStructure } from '../../js/structure/structureModel.js';
 
 const createDocumentStubs = () => {
   const elements = new Map();
