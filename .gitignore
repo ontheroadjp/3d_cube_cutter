@@ -1,9 +1,6 @@
 .DS_Store
 docs/DOCS_INDEX.md
 
-# gemini-cli settings
-.gemini/
-
 # GitHub App credentials
 gha-creds-*.json
 
@@ -21,3 +18,20 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# core-toolkit-for-claude (install.sh)
+.claude/commands/
+.claude/hooks/
+.claude/scripts/
+.claude/skills/
+.claude/templates/
+.claude/playbooks/
+.claude/principles/
+.codex/commands/
+.codex/hooks/
+.codex/scripts/
+.codex/skills/
+.codex/templates/
+.codex/playbooks/
+.codex/principles/
+.codex/hooks.json
