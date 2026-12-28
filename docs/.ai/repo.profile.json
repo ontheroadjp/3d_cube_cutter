@@ -17,9 +17,12 @@
   ],
   "commands": {
     "install": "npm install",
+    "dev_local": "npm run dev",
     "build": "npm run build",
+    "preview": "npm run preview",
     "typecheck": "npm run typecheck",
     "test": "npm test",
+    "test_browser": "npm run test:browser",
     "dev": "docker compose up -d --build",
     "dev_stop": "docker compose down",
     "test_in_container": "docker compose exec app npm test",

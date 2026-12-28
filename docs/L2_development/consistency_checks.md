@@ -5,17 +5,16 @@ Summary: コード・設定・ドキュメントの整合を確認する観点�
 
 ## コードの確認
 
-型チェックとテストを実行する。CI では実行されないため、変更ごとに手元で行う。コマンドは `docs/L2_development/operation_model.md` と `docs/L2_development/test.md` を参照する。
+型チェック・ビルド・外部 JS 遮断下のブラウザ起動・テストを PR ごとに CI で実行する（`docs/L2_development/cicd.md`）。手元での確認手順は `docs/L2_development/operation_model.md` と `docs/L2_development/test.md` を参照する。
 
 ## 変更時に合わせて確認する箇所
 
 | 変更対象 | 確認する箇所 | 理由 |
 |---|---|---|
-| `package.json` の three / react / three-bvh-csg | `index.html:286-298` と `lib/three/` | ブラウザは npm の依存を使わず、import map の版を使う |
 | `globalThis.__engine` の API | `main.ts:361-400`、`js/ui/reactApp.ts:19-63`、`js/ui/side_panel.ts:6-51` | 型定義が2か所に重複し、実体は `main.ts` にある |
 | `DisplayState` の項目 | `js/types.ts:20-31`、`js/model/objectModelManager.ts:37-48`、`js/UIManager.ts:141-152`、`js/Cube.ts:270-279` | 既定値が2か所にあり、再同期の判定にも一部の項目を使う |
 | 切断計算 | `js/cutter/CutComputation.ts` と `js/Cutter.ts` | 交点計算が両方に実装されている |
-| 配信するファイルの追加 | `compose.yaml:28-32` | nginx には個別にマウントしたものだけが見える |
+| 静的アセットの追加 | `compose.yaml:5-15` と `dist/` | nginx は `dist/` のみを配信するため、Vite が参照する素材ディレクトリ（例: `images/`）を `app` へマウントする必要がある |
 
 ## ドキュメントの確認
 
