@@ -1,0 +1,4 @@
+services:
+  web:
+    ports:
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the host Tailscale IPv4 address}:18080:80"

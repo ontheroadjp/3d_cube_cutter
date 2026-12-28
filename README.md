@@ -15,6 +15,23 @@ This application allows users to interactively define cut points on a cuboid and
 *   **Transparency Control:** Make the solid transparent to see internal structures.
 *   **CSG Implementation:** Accurately models the shape change using Constructive Solid Geometry (three-bvh-csg).
 
+## Docker Compose
+
+Run `docker compose up -d --build` and open http://127.0.0.1:18080.
+Refresh after TypeScript changes. CDN assets require internet access.
+
+To also serve on Tailscale, connect the Linux host and run the following once.
+Update existing keys in `.env` instead of appending duplicates.
+
+```sh
+printf 'COMPOSE_FILE=compose.yaml:compose.tailscale.yaml\nTAILSCALE_IP=%s\n' "$(tailscale ip -4)" >> .env
+docker compose up -d --build
+```
+
+Open `http://<host Tailscale IPv4>:18080` from an authorized peer.
+The app has no login. Restrict access through Tailscale rules.
+Stop with `docker compose down`. Run tests with `docker compose exec app npm test`.
+
 ## How to Use
 
 1.  Install dependencies: `npm install`
