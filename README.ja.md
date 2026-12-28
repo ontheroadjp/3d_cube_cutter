@@ -19,6 +19,23 @@
     *   切り取られた部分（三角錐など）の表示/非表示切り替え
     *   直方体を半透明にして内部を確認
 
+## Docker Compose
+
+ローカル開発は `docker compose up -d --build` で起動し、http://127.0.0.1:18080 を開きます。
+TypeScript の保存後はブラウザを再読み込みしてください。CDN の利用にはインターネット接続が必要です。
+
+Linux ホストで Tailscale にも公開する場合は、接続後に以下を実行します。
+既存の `.env` がある場合は同じキーを重複させずに更新してください。
+
+```sh
+printf 'COMPOSE_FILE=compose.yaml:compose.tailscale.yaml\nTAILSCALE_IP=%s\n' "$(tailscale ip -4)" >> .env
+docker compose up -d --build
+```
+
+接続を許可された端末から `http://<ホストのTailscale IPv4>:18080` を開きます。
+アプリに認証機能はありません。公開範囲は Tailscale のアクセス制御で管理してください。
+停止は `docker compose down`、テストは `docker compose exec app npm test` です。
+
 ## 使い方
 
 1.  依存関係をインストールします: `npm install`

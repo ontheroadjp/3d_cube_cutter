@@ -1,0 +1,35 @@
+services:
+  app:
+    build: .
+    init: true
+    volumes:
+      - ./main.ts:/app/main.ts:ro
+      - ./js:/app/js:ro
+      - ./lib:/app/lib:ro
+      - ./tsconfig.json:/app/tsconfig.json:ro
+      - ./tsconfig.build.json:/app/tsconfig.build.json:ro
+      - ./vitest.config.js:/app/vitest.config.js:ro
+      - ./tests:/app/tests:ro
+      - ./scripts:/app/scripts:ro
+      - ./index.html:/app/index.html:ro
+      - dist:/app/dist
+    healthcheck:
+      test: ["CMD", "test", "-s", "/app/dist/main.js"]
+      interval: 2s
+      retries: 30
+
+  web:
+    image: nginx:1.27-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18080:80"
+    volumes:
+      - ./index.html:/usr/share/nginx/html/index.html:ro
+      - ./lib:/usr/share/nginx/html/lib:ro
+      - ./images/kokuban_9slice.png:/usr/share/nginx/html/images/kokuban_9slice.png:ro
+      - dist:/usr/share/nginx/html/dist:ro
+
+volumes:
+  dist:
