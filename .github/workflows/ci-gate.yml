@@ -3,20 +3,69 @@ on: pull_request
 permissions: {}
 
 jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm run test:browser
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
   # Register all PR jobs here and list their IDs in ci-gate.needs.
   ci-gate:
-    # needs: [test, lint]
+    needs: [typecheck, build, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      NEEDS_JSON: ${{ toJSON(needs.*.result) }}
+      NEEDS_JSON: ${{ toJSON(needs) }}
     steps:
       - name: Check registered jobs
         run: |
           jq -e '
-            type == "array" and
-            (length == 0 or
-              (any(.[]; . == "success") and
-               all(.[]; . == "success" or . == "skipped")))
+            . as $needs |
+            type == "object" and
+            (["typecheck", "build", "test"] | all(.[]; ($needs[.] | type == "object" and .result == "success"))) and
+            ($needs | to_entries | all(.[]; (.value | type == "object" and .result == "success")))
           ' <<< "$NEEDS_JSON"

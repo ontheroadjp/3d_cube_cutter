@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFaceAdjacency } from '../../dist/js/cutter/cutFaceGraph.js';
+import { buildFaceAdjacency } from '../../js/cutter/cutFaceGraph.js';
 
 describe('buildFaceAdjacency', () => {
   it('should detect shared edge between two faces', () => {

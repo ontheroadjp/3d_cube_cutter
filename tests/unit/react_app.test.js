@@ -29,7 +29,7 @@ describe('reactApp init', () => {
       createRoot: vi.fn(() => ({ render: vi.fn() })),
     }));
 
-    const { initReactApp } = await import('../../dist/js/ui/reactApp.js');
+    const { initReactApp } = await import('../../js/ui/reactApp.js');
     const { createRoot } = await import('react-dom/client');
 
     initReactApp();
@@ -41,7 +41,7 @@ describe('reactApp init', () => {
     const configure = vi.fn();
     global.__engine = { configureVertexLabels: configure };
 
-    const { invokeConfigureVertexLabels } = await import('../../dist/js/ui/reactApp.js');
+    const { invokeConfigureVertexLabels } = await import('../../js/ui/reactApp.js');
     invokeConfigureVertexLabels();
 
     expect(configure).toHaveBeenCalled();
@@ -51,7 +51,7 @@ describe('reactApp init', () => {
     const configure = vi.fn();
     global.__engine = { configureCube: configure };
 
-    const { invokeConfigureCube } = await import('../../dist/js/ui/reactApp.js');
+    const { invokeConfigureCube } = await import('../../js/ui/reactApp.js');
     invokeConfigureCube();
 
     expect(configure).toHaveBeenCalled();

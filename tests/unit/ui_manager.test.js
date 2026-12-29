@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { UIManager } from '../../dist/js/UIManager.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { UIManager } from '../../js/UIManager.js';
+
+const originalDocument = global.document;
 
 const createDocumentStub = () => {
   const elements = new Map();
@@ -41,6 +43,9 @@ const createDocumentStubWithoutCount = () => {
 };
 
 describe('UIManager', () => {
+  afterEach(() => {
+    global.document = originalDocument;
+  });
   it('setExplanation should toggle panel visibility', () => {
     const elements = createDocumentStub();
     const ui = new UIManager();
@@ -145,6 +150,55 @@ describe('UIManager', () => {
 
     ui.updateSelectionCount(2);
     expect(ui.getDisplayState().showVertexLabels).toBe(true);
+  });
+
+  it('showMessage should remove alert after duration without global bootstrap', () => {
+    vi.useFakeTimers();
+    try {
+      const container = document.createElement('div');
+      container.id = 'alert-container';
+      const originalGetElementById = document.getElementById.bind(document);
+      vi.spyOn(document, 'getElementById').mockImplementation((id) =>
+        id === 'alert-container' ? container : originalGetElementById(id)
+      );
+      delete /** @type {any} */ (globalThis).bootstrap;
+
+      const ui = new UIManager({ legacyControls: false });
+      ui.showMessage('テストメッセージ', 'warning', 1000);
+
+      expect(container.querySelectorAll('.alert').length).toBe(1);
+      vi.advanceTimersByTime(999);
+      expect(container.querySelectorAll('.alert').length).toBe(1);
+      vi.advanceTimersByTime(1);
+      expect(container.querySelectorAll('.alert').length).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it('showMessage should remove alert when close button is clicked', () => {
+    vi.useFakeTimers();
+    try {
+      const container = document.createElement('div');
+      container.id = 'alert-container';
+      const originalGetElementById = document.getElementById.bind(document);
+      vi.spyOn(document, 'getElementById').mockImplementation((id) =>
+        id === 'alert-container' ? container : originalGetElementById(id)
+      );
+
+      const ui = new UIManager({ legacyControls: false });
+      ui.showMessage('閉じるテスト', 'info', 5000);
+
+      const closeBtn = /** @type {HTMLButtonElement | null} */ (container.querySelector('.btn-close'));
+      expect(closeBtn).not.toBeNull();
+      closeBtn?.click();
+
+      expect(container.querySelectorAll('.alert').length).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 
 });

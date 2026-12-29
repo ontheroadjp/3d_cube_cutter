@@ -9,18 +9,18 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 
 | パス | 責務 | 根拠 |
 |---|---|---|
-| `index.html` | 画面の骨組み、CSS、import map、エントリの読み込み | `index.html:286-299` |
+| `index.html` | 画面の骨組み、CSS、`/main.ts` エントリの読み込み | `index.html:283` |
 | `main.ts` | アプリ本体。`App` クラスが各モジュールを組み立て、入力・描画ループ・展開を制御する | `main.ts:327-354`、`main.ts:3004-3005` |
 | `js/` | 機能別モジュール | 次節 |
-| `lib/three/` | リポジトリに同梱した Three.js。ブラウザ実行時に使う | `index.html:289-291` |
 | `images/` | 黒板風の背景画像。例外指定した1枚以外は追跡対象外 | `.gitignore:12-13` |
 | `scripts/` | 形状検証クラスと docs 用スクリプト | `scripts/GeometryValidator.ts:16`、`scripts/validate_docs.py:112` |
-| `tests/` | Vitest のテスト | `vitest.config.js:6` |
-| `Dockerfile`、`compose.yaml`、`compose.tailscale.yaml` | 開発環境 | `compose.yaml:1-35` |
+| `tests/` | Vitest のテストとブラウザ起動確認スクリプト（`tests/browser/startup.mjs`） | `vitest.config.js:6`、`package.json:14` |
+| `vite.config.js` | Vite のビルド設定（相対パス出力と sourcemap） | `vite.config.js:1-8` |
+| `Dockerfile`、`compose.yaml`、`compose.tailscale.yaml` | 開発環境 | `compose.yaml:1-32` |
 | `.github/` | CI 定義、issue / PR テンプレート | `.github/workflows/ci-gate.yml:1` |
 | `docs/` | ドキュメント | 後述 |
 
-`dist/` は TypeScript のビルド成果物で、追跡しない（根拠: `tsconfig.build.json:5`、`.gitignore:9`）。
+`dist/` は Vite のビルド成果物で、追跡しない（根拠: `package.json:11`、`vite.config.js:5-7`、`.gitignore:9`）。
 
 ## `js/` の責務
 

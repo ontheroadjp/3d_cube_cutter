@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
-vi.mock('../../dist/js/utils.js', () => ({
+vi.mock('../../js/utils.js', () => ({
   createLabel: () => new THREE.Sprite(),
   createMarker: () => new THREE.Mesh(),
 }));
 
-import { SelectionManager } from '../../dist/js/SelectionManager.js';
+import { SelectionManager } from '../../js/SelectionManager.js';
 
 describe('SelectionManager', () => {
   it('should add a snap point and update selection count', () => {

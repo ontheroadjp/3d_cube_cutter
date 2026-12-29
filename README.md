@@ -21,7 +21,7 @@ This application allows users to interactively define cut points on a cuboid and
 ### Docker Compose
 
 Run `docker compose up -d --build` and open http://127.0.0.1:18080.
-Refresh after TypeScript changes. CDN assets require internet access.
+Refresh after TypeScript changes. JS libraries are bundled by Vite; CSS/font links still use CDNs.
 
 To also serve on Tailscale, connect the Linux host and run the following once.
 Update existing keys in `.env` instead of appending duplicates.
@@ -37,9 +37,12 @@ Stop with `docker compose down`. Run tests with `docker compose exec app npm tes
 
 ### Host build
 
-Run `npm install`, then `npm run build` to write the output to `dist/`.
-Check types with `npm run typecheck` and run tests with `npm test`.
-The host build does not serve the page. Use Docker Compose to view it.
+Run `npm install`, then:
+- `npm run dev` to start the Vite dev server
+- `npm run build` to bundle the app into `dist/` (`npm run preview` serves `dist/` locally)
+- `npm run typecheck` to run TypeScript type checking
+- `npm test` to run Vitest unit/integration tests
+- `npm run test:browser` to run the headless Chrome startup check against `dist/` (blocks external JS)
 
 ## Usage
 
@@ -64,6 +67,7 @@ See [docs/L0_concept/](docs/L0_concept/) for the reasoning and [the implementati
 ## Tech Stack
 
 *   TypeScript (ES modules)
+*   [Vite](https://vite.dev/)
 *   [React](https://react.dev/)
 *   [Three.js](https://threejs.org/)
 *   [three-bvh-csg](https://github.com/gkjohnson/three-bvh-csg)

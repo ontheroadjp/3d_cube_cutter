@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { Cutter } from '../../dist/js/Cutter.js';
+import { Cutter } from '../../js/Cutter.js';
 
 describe('Cutter cut point markers', () => {
   it('creates markers for intersection refs only', () => {

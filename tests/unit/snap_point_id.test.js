@@ -4,7 +4,7 @@ import {
   normalizeSnapPointId,
   stringifySnapPointId,
   canonicalizeSnapPointId,
-} from '../../dist/js/geometry/snapPointId.js';
+} from '../../js/geometry/snapPointId.js';
 
 describe('snapPointId parsing', () => {
   it('parses vertex ids', () => {

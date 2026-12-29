@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildUserPresetState } from '../../dist/js/presets/userPresetState.js';
+import { buildUserPresetState } from '../../js/presets/userPresetState.js';
 
 describe('buildUserPresetState', () => {
   it('should include cut result meta without positions', () => {

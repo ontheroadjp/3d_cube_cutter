@@ -102,18 +102,20 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 保存先は IndexedDB の `3d_cube_cutter` / `user_presets`（版 1、キー `id`）。使えない環境では何も保存しないアダプタに切り替える（根拠: `js/storage/storageAdapter.ts:16-43`、`main.ts:464-468`）。
 
-## 実行時依存の二重構成
+## 実行時依存とビルド構成
 
-ブラウザは import map の版を、型チェックとテストは npm の版を使う。
+ブラウザ向けビルド（Vite）と型チェック・テスト（TypeScript / Vitest）は、すべて `package-lock.json` から同一バージョンの依存を解決する（根拠: `package.json:10-15`、`package.json:36-44`、`index.html:283`）。
 
-| ライブラリ | ブラウザ（`index.html:286-298`） | npm（`package-lock.json`） |
-|---|---|---|
-| three | 同梱の r153（`lib/three/build/three.module.js:6`） | 0.182.0 |
-| three-bvh-csg | 0.0.16 | 0.0.17 |
-| three-mesh-bvh | 0.7.3 | 0.10.1 |
-| react / react-dom | 18 系 | 19.3.1 |
+| ライブラリ | 解決バージョン（`package-lock.json`） |
+|---|---|
+| three | 0.182.0 |
+| three-bvh-csg | 0.0.19 |
+| three-mesh-bvh | 0.10.1 |
+| react / react-dom | 19.3.1 |
 
-バンドラを使わず `tsc` の出力をそのまま配信するため、この構成になる（根拠: `package.json:12`、`index.html:299`）。テストの成功はブラウザでの動作を直接には保証しない。
+- `index.html` は `/main.ts` をエントリとして読み込み、import map や JS CDN（Bootstrap JS・unpkg・esm.sh）は使用しない（根拠: `index.html:283`）。
+- 通知アラートの消去（`UIManager.showMessage`）は `globalThis.bootstrap` に依存せず、タイマーおよび `.btn-close` のクリックで要素を直接削除する（根拠: `js/UIManager.ts:548-571`）。
+- 静的画像（`images/kokuban_9slice.png`）は Vite ビルド時に `dist/assets/` へ出力・参照書き換えされる（根拠: `index.html:58`、`vite.config.js:1-8`）。
 
 ## 現在の制限
 

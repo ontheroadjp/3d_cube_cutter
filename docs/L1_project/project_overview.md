@@ -9,7 +9,7 @@ Summary: 目的・技術スタック・主要機能と、その提供状態の�
 
 ## 構成
 
-サーバー側の処理や DB サーバーを持たない静的な Web アプリである。`index.html` が `dist/main.js` を ES module として読み込む（根拠: `index.html:299`）。
+サーバー側の処理や DB サーバーを持たない静的な Web アプリである。`index.html` が `/main.ts` をエントリとして読み込み、Vite が依存ライブラリを含めて `dist/` へバンドルする（根拠: `index.html:283`、`package.json:11`、`vite.config.js:1-8`）。
 ユーザープリセットはブラウザの IndexedDB に保存するため、データは端末のブラウザ内に留まる（根拠: `js/storage/storageAdapter.ts:16-43`）。
 
 ## 技術スタック
@@ -17,14 +17,15 @@ Summary: 目的・技術スタック・主要機能と、その提供状態の�
 | 領域 | 採用技術 | 根拠 |
 |---|---|---|
 | 言語 | TypeScript（ES2020 / ES module） | `tsconfig.json:3-5` |
-| 3D 描画 | Three.js | `main.ts:1` |
-| 立体演算（CSG） | three-bvh-csg | `js/cutter/CutCSG.ts:2` |
-| UI | React（JSX を使わず `createElement`）、Bootstrap | `js/ui/reactApp.ts:1-2`、`index.html:7` |
-| テスト | Vitest + jsdom | `vitest.config.js:4-7` |
+| バンドラ | Vite | `package.json:10-12`、`vite.config.js:1-8` |
+| 3D 描画 | Three.js | `main.ts:1`、`package.json:42` |
+| 立体演算（CSG） | three-bvh-csg | `js/cutter/CutCSG.ts:2`、`package.json:43` |
+| UI | React（JSX を使わず `createElement`）、Bootstrap CSS | `js/ui/reactApp.ts:1-2`、`index.html:7` |
+| テスト | Vitest + jsdom、playwright-core（起動確認） | `vitest.config.js:4-7`、`tests/browser/startup.mjs:5` |
 | パッケージ管理 | npm | `package-lock.json`、`Dockerfile:4` |
 | 開発環境 | Docker Compose（Node.js 24 + nginx） | `Dockerfile:1`、`compose.yaml:21-22` |
 
-ブラウザ実行時とテスト時では依存ライブラリの取得元と版が異なる。詳細は `docs/L3_implementation/specification_summary.md` の「実行時依存の二重構成」を参照する。
+ブラウザ向けビルド（Vite）とテスト（Vitest）は、どちらも `package-lock.json` から同一バージョンの依存を解決する。詳細は `docs/L3_implementation/specification_summary.md` の「実行時依存とビルド構成」を参照する。
 
 ## 主要機能
 

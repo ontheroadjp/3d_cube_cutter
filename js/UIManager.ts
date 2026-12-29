@@ -550,15 +550,23 @@ export class UIManager {
       const alertEl = document.createElement('div');
       alertEl.className = `alert alert-${type} alert-dismissible fade show m-0`;
       alertEl.role = 'alert';
-      alertEl.innerHTML = `${message}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>`;
+      alertEl.innerHTML = `${message}<button type="button" class="btn-close" aria-label="Close"></button>`;
+      const closeBtn = alertEl.querySelector('.btn-close');
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+      const dismiss = () => {
+          if (timerId !== null) {
+              clearTimeout(timerId);
+              timerId = null;
+          }
+          alertEl.remove();
+      };
+      if (closeBtn) {
+          closeBtn.addEventListener('click', dismiss, { once: true });
+      }
       this.alertContainer.appendChild(alertEl);
       if (duration > 0) {
-          const bs = (globalThis as any).bootstrap;
-          setTimeout(() => {
-              if (!bs || !bs.Alert) return;
-              const bsAlert = bs.Alert.getOrCreateInstance(alertEl);
-              if (bsAlert) { bsAlert.close(); }
-          }, duration);
+          // Dismiss directly via DOM removal instead of relying on globalThis.bootstrap (#214).
+          timerId = setTimeout(dismiss, duration);
       }
   }
 
