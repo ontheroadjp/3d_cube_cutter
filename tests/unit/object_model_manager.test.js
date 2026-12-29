@@ -292,4 +292,62 @@ describe('object model manager', () => {
     manager.applyCutDisplayToView({ cutter });
     expect(cutter.toggleSurface).toHaveBeenCalledWith(false);
   });
+
+  it('keeps ssot immutable through cut, flip, flip-back, and clear', () => {
+    const scene = new THREE.Scene();
+    const cube = new Cube(scene, 8);
+    const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
+    const manager = new ObjectModelManager({ cube, resolver, ui: null });
+    manager.build();
+
+    const originalSsot = structuredClone(manager.getModel().ssot);
+    const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
+
+    const sideA = [
+      { faceId: 'F:0-3-2-1', type: 'original', vertexIds: ['V:0', 'V:3', 'V:2', 'E:1-2@1/2', 'E:0-1@1/2'] },
+      { faceId: 'F:cut', type: 'cut', vertexIds: ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'] }
+    ];
+    const sideB = [
+      { faceId: 'F:0-3-2-1', type: 'original', vertexIds: ['V:1', 'E:0-1@1/2', 'E:1-2@1/2'] },
+      { faceId: 'F:cut', type: 'cut', vertexIds: ['E:1-2@1/2', 'E:0-1@1/2', 'E:1-5@1/2'] }
+    ];
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: false },
+      intersections: [{ id: 'E:0-1@1/2', type: 'snap' }],
+      cutSegments: [{ startId: 'E:0-1@1/2', endId: 'E:1-2@1/2' }],
+      facePolygons: sideA,
+      faceAdjacency: []
+    });
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getModel().cutInput).toEqual({ snapIds, inverted: false });
+    const activeA = structuredClone(manager.getActiveSolid());
+    expect(Object.keys(activeA.faces)).toHaveLength(2);
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: true },
+      intersections: [{ id: 'E:0-1@1/2', type: 'snap' }],
+      cutSegments: [{ startId: 'E:1-2@1/2', endId: 'E:0-1@1/2' }],
+      facePolygons: sideB,
+      faceAdjacency: []
+    });
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getModel().cutInput).toEqual({ snapIds, inverted: true });
+    expect(manager.getActiveSolid()).not.toEqual(activeA);
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: false },
+      intersections: [{ id: 'E:0-1@1/2', type: 'snap' }],
+      cutSegments: [{ startId: 'E:0-1@1/2', endId: 'E:1-2@1/2' }],
+      facePolygons: sideA,
+      faceAdjacency: []
+    });
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getActiveSolid()).toEqual(activeA);
+
+    manager.clearCutIntersections();
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getModel().cutInput).toBeNull();
+    expect(manager.getActiveSolid()).toEqual(originalSsot);
+  });
 });

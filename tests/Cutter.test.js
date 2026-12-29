@@ -33,6 +33,7 @@ import { Cube } from '../js/Cube.js';
 import { GeometryResolver } from '../js/geometry/GeometryResolver.js';
 import { buildUserPresetState } from '../js/presets/userPresetState.js';
 import { buildCubeStructure } from '../js/structure/structureModel.js';
+import { buildObjectModelData } from '../js/model/objectModelBuilder.js';
 import { getDefaultIndexMap } from '../js/geometry/indexMap.js';
 
 const createTestScene = () => {
@@ -70,20 +71,30 @@ const getVolumeOfMesh = (mesh) => {
 
 
 describe('Cutter', () => {
-    let scene, cube, cutter, resolver;
+    let scene, cube, solid, cutter, resolver;
 
     beforeEach(() => {
         scene = createTestScene();
         cube = new Cube(scene, 10);
-        cube.getStructure = () => buildCubeStructure({ indexMap: getDefaultIndexMap() });
-        cube.cubeMesh = {
-            geometry: new THREE.BoxGeometry(10, 10, 10),
-            position: new THREE.Vector3(),
-            rotation: new THREE.Euler(),
-            scale: new THREE.Vector3(1, 1, 1),
-            material: new THREE.MeshBasicMaterial()
-        };
-        resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
+        const structure = buildCubeStructure({ indexMap: getDefaultIndexMap() });
+        const built = buildObjectModelData({
+            structure,
+            size: cube.getSize(),
+            display: {
+                showVertexLabels: true,
+                showFaceLabels: true,
+                edgeLabelMode: 'visible',
+                showCutSurface: true,
+                showPyramid: false,
+                cubeTransparent: true,
+                showCutPoints: true,
+                colorizeCutLines: false,
+                showNormalHelper: false
+            }
+        });
+        if (!built) throw new Error('Failed to build test SolidSSOT');
+        solid = built.ssot;
+        resolver = new GeometryResolver({ size: solid.meta.size, indexMap: getDefaultIndexMap() });
         cutter = new Cutter(scene);
         scene.add.mockClear();
         scene.remove.mockClear();
@@ -118,7 +129,7 @@ describe('Cutter', () => {
         it('should perform a simple corner cut successfully and validate volume', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
 
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             expect(cutter.resultMesh).toBeDefined();
@@ -134,7 +145,7 @@ describe('Cutter', () => {
         it('should expose cut result with outline refs and cut segments', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
 
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             const cutResult = cutter.getCutResult();
@@ -157,7 +168,7 @@ describe('Cutter', () => {
         it('should assign faceIds to intersection refs for snapId inputs', () => {
             const snapIds = ['V:1', 'V:3', 'E:4-7@3/10'];
 
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             const refs = cutter.getIntersectionRefs();
@@ -171,7 +182,7 @@ describe('Cutter', () => {
         it('should return false for collinear points', () => {
             const snapIds = ['E:0-1@1/4', 'E:0-1@1/2', 'E:0-1@3/4'];
 
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(false);
             expect(cutter.resultMesh).toBeNull();
@@ -180,7 +191,7 @@ describe('Cutter', () => {
 
         it('should find 4 intersection points for a square cut', () => {
             const snapIds = ['E:0-4@1/2', 'E:1-5@1/2', 'E:2-6@1/2'];
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             expect(cutter.getOutlineRefs().length).toBe(4);
@@ -188,7 +199,7 @@ describe('Cutter', () => {
 
         it('should assign faceIds for cut segments', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             const segments = cutter.getCutSegments();
@@ -201,7 +212,7 @@ describe('Cutter', () => {
 
         it('should return face polygons with vertexIds after cut', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             const polygons = cutter.getResultFacePolygons();
@@ -233,7 +244,7 @@ describe('Cutter', () => {
 
         it('should form a closed outline loop from cut segments', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             const segments = cutter.getCutSegments();
@@ -251,7 +262,7 @@ describe('Cutter', () => {
     describe('flipCut method', () => {
         it('should swap resultMesh and removedMesh volumes after flipping', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
-            cutter.cut(cube, snapIds, resolver);
+            cutter.cut(solid, snapIds, resolver);
 
             const initialResultVolume = getVolumeOfMesh(cutter.resultMesh);
             const initialRemovedVolume = getVolumeOfMesh(cutter.removedMesh);
@@ -269,7 +280,7 @@ describe('Cutter', () => {
 
         it('should keep outline and cut segments consistent with intersection refs', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
-            const success = cutter.cut(cube, snapIds, resolver);
+            const success = cutter.cut(solid, snapIds, resolver);
 
             expect(success).toBe(true);
             const outlineRefs = cutter.getOutlineRefs();
@@ -291,28 +302,25 @@ describe('Cutter', () => {
             });
         });
 
-        it('should restore cut result meta from user preset state', () => {
+        it('should recompute identical cut results from saved user preset cut points', () => {
             const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
-            cutter.cut(cube, snapIds, resolver);
+            cutter.cut(solid, snapIds, resolver);
 
             const selection = { getSelectedSnapIds: () => snapIds };
             const ui = { getDisplayState: () => null };
             const state = buildUserPresetState({ cube, selection, cutter, ui });
 
             const cutter2 = new Cutter(scene);
-            cutter2.cut(cube, snapIds, resolver);
-            const applied = cutter2.applyCutResultMeta(state.cut.result, resolver);
+            cutter2.setCutInverted(state.cut.inverted, false);
+            const recomputed = cutter2.cut(solid, state.cut.snapPoints, resolver);
 
-            expect(applied).toBe(true);
-            expect(cutter2.getOutlineRefs().length).toBe(state.cut.result.outline.length);
-            expect(cutter2.getIntersectionRefs().length).toBe(state.cut.result.intersections.length);
-            expect(cutter2.getCutSegments().length).toBe(state.cut.result.cutSegments.length);
-
-            const expectedSegments = state.cut.result.cutSegments.filter(seg => seg.faceIds && seg.faceIds.length);
-            if (expectedSegments.length > 0) {
-                const hasFaceIds = cutter2.getCutSegments().some(seg => seg.faceIds && seg.faceIds.length);
-                expect(hasFaceIds).toBe(true);
-            }
+            expect(recomputed).toBe(true);
+            expect(cutter2.getOutlineRefs().map((ref) => ref.id)).toEqual(state.cut.result.outline);
+            expect(cutter2.getIntersectionRefs().map((ref) => ref.id)).toEqual(
+                state.cut.result.intersections.map((ref) => ref.id)
+            );
+            expect(cutter2.getCutSegments()).toEqual(state.cut.result.cutSegments);
+            expect(cutter2.getResultFacePolygons()).toEqual(cutter.getResultFacePolygons());
 
             cutter2.reset();
         });

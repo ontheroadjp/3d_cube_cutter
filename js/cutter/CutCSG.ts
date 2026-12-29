@@ -7,10 +7,6 @@ export type CutCSGResult = {
   removedMesh: THREE.Mesh;
 };
 
-const isSolidSSOT = (solid: any): solid is SolidSSOT => {
-  return !!(solid && solid.meta && solid.vertices && typeof solid.getStructure !== 'function');
-};
-
 export class CutCSG {
   evaluator: Evaluator;
 
@@ -21,14 +17,14 @@ export class CutCSG {
   }
 
   applyCut({
-    cube,
+    solid,
     plane,
     planePoint,
     cutNegative,
     isTransparent,
     scene
   }: {
-    cube: any;
+    solid: SolidSSOT;
     plane: THREE.Plane;
     planePoint: THREE.Vector3;
     cutNegative: boolean;
@@ -38,18 +34,11 @@ export class CutCSG {
     const normal = plane.normal.clone();
     if (cutNegative) normal.negate();
 
-    const sizeBase = (() => {
-      if (isSolidSSOT(cube)) {
-        const { lx, ly, lz } = cube.meta.size;
-        return Math.max(lx, ly, lz);
-      }
-      if (typeof cube.size === 'number') return cube.size;
-      return 10;
-    })();
-
+    const { lx, ly, lz } = solid.meta.size;
+    const sizeBase = Math.max(lx, ly, lz);
     const size = sizeBase * 5;
     const geom = new THREE.BoxGeometry(size, size, size);
-    const cutBrush = new (Brush as any)(geom) as any;
+    const cutBrush = new (Brush as unknown as new (g: THREE.BufferGeometry) => THREE.Mesh)(geom);
 
     const centerOffset = normal.clone().multiplyScalar(size / 2);
     const brushPos = planePoint.clone().add(centerOffset);
@@ -60,33 +49,15 @@ export class CutCSG {
     cutBrush.setRotationFromQuaternion(quaternion);
     cutBrush.updateMatrixWorld();
 
-    let cubeBrush: any;
-    let cubeMat: THREE.Material;
+    const geometry = new THREE.BoxGeometry(lx, ly, lz);
+    const cubeBrush = new (Brush as unknown as new (g: THREE.BufferGeometry) => THREE.Mesh)(geometry);
+    cubeBrush.updateMatrixWorld();
 
-    if (isSolidSSOT(cube)) {
-      const { lx, ly, lz } = cube.meta.size;
-      const geometry = new THREE.BoxGeometry(lx, ly, lz);
-      cubeBrush = new (Brush as any)(geometry) as any;
-      cubeBrush.updateMatrixWorld();
-
-      cubeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      cubeMat.side = THREE.DoubleSide;
-      cubeMat.transparent = isTransparent;
-      cubeMat.opacity = isTransparent ? 0.4 : 1.0;
-      cubeMat.depthWrite = !isTransparent;
-    } else {
-      cubeBrush = new (Brush as any)(cube.cubeMesh.geometry.clone()) as any;
-      cubeBrush.position.copy(cube.cubeMesh.position);
-      cubeBrush.rotation.copy(cube.cubeMesh.rotation);
-      cubeBrush.scale.copy(cube.cubeMesh.scale);
-      cubeBrush.updateMatrixWorld();
-
-      cubeMat = cube.cubeMesh.material.clone();
-      cubeMat.side = THREE.DoubleSide;
-      cubeMat.transparent = isTransparent;
-      cubeMat.opacity = isTransparent ? 0.4 : 1.0;
-      cubeMat.depthWrite = !isTransparent;
-    }
+    const cubeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    cubeMat.side = THREE.DoubleSide;
+    cubeMat.transparent = isTransparent;
+    cubeMat.opacity = isTransparent ? 0.4 : 1.0;
+    cubeMat.depthWrite = !isTransparent;
 
     const cutMat = new THREE.MeshBasicMaterial({
       color: 0xffcccc,
@@ -104,11 +75,11 @@ export class CutCSG {
     cubeBrush.material = cubeMat;
     cutBrush.material = cutMat;
 
-    const resultMesh = this.evaluator.evaluate(cubeBrush, cutBrush, SUBTRACTION) as THREE.Mesh;
+    const resultMesh = this.evaluator.evaluate(cubeBrush as never, cutBrush as never, SUBTRACTION) as THREE.Mesh;
     resultMesh.material = [cubeMat, cutMat];
     scene.add(resultMesh);
 
-    const removedMesh = this.evaluator.evaluate(cubeBrush, cutBrush, INTERSECTION) as THREE.Mesh;
+    const removedMesh = this.evaluator.evaluate(cubeBrush as never, cutBrush as never, INTERSECTION) as THREE.Mesh;
     removedMesh.material = [cubeMat, cutMat];
     scene.add(removedMesh);
 

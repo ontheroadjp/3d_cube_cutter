@@ -84,6 +84,19 @@ export type NetPlan = {
   };
 };
 
+// --- Cut Input (SSOT Operation Input) ---
+
+export type CutInput = {
+  snapIds: SnapPointID[];
+  inverted: boolean;
+};
+
+export type CutPresentation = {
+  vertices: Record<VertexID, VertexPresentation>;
+  edges: Record<EdgeID, EdgePresentation>;
+  faces: Record<FaceID, FacePresentation>;
+};
+
 // --- Derived Layer (Calculated Results) ---
 
 export type ObjectCutSegment = {
@@ -102,10 +115,14 @@ export type ObjectCutAdjacency = {
 export type CutDerived = {
   showCutSurface: boolean; // Note: This might belong to Presentation, but kept here for now as it toggles derived visibility
   intersections: IntersectionPoint[];
+  outlineRefs?: IntersectionPoint[];
   cutSegments: ObjectCutSegment[];
   facePolygons: CutFacePolygon[];
   faceAdjacency: ObjectCutAdjacency[];
   vertexSnapMap?: Record<VertexID, SnapPointID>;
+  solid?: SolidSSOT | null;
+  presentation?: CutPresentation | null;
+  topologyIndex?: TopologyIndex | null;
 };
 
 export type ObjectNetFace = {
@@ -151,6 +168,7 @@ export type TopologyIndex = {
 
 export type ObjectModel = {
   ssot: SolidSSOT;
+  cutInput?: CutInput | null;
   presentation: PresentationModel;
   derived: {
     cut?: CutDerived;

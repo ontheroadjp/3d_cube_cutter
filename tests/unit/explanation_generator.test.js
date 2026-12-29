@@ -54,4 +54,14 @@ describe('explanationGenerator', () => {
     });
     expect(text).toContain('比率 1:2');
   });
+
+  it('should not describe the same snap point twice when reversed edge IDs appear', () => {
+    const text = generateExplanation({
+      snapIds: ['E:1-0@1/2', 'V:0', 'V:1'],
+      outlineRefs: [{ id: 'E:0-1@1/2' }, { id: 'V:0' }, { id: 'V:1' }],
+      structure: createStructure()
+    });
+    const midpointMatches = text.match(/中点を通ります/g) || [];
+    expect(midpointMatches).toHaveLength(1);
+  });
 });
