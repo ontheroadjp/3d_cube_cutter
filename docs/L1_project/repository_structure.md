@@ -16,7 +16,7 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 | `scripts/` | 形状検証クラスと docs 用スクリプト | `scripts/GeometryValidator.ts:16`、`scripts/validate_docs.py:112` |
 | `tests/` | Vitest のテストとブラウザ起動確認スクリプト（`tests/browser/startup.mjs`） | `vitest.config.js:6`、`package.json:14` |
 | `vite.config.js` | Vite のビルド設定（相対パス出力と sourcemap） | `vite.config.js:1-8` |
-| `Dockerfile`、`compose.yaml`、`compose.tailscale.yaml` | 開発環境 | `compose.yaml:1-32` |
+| `Dockerfile`、`compose.yaml`、`compose.tailscale.yaml` | 開発環境 | `compose.yaml:1-27` |
 | `.github/` | CI 定義、issue / PR テンプレート | `.github/workflows/ci-gate.yml:1` |
 | `docs/` | ドキュメント | 後述 |
 

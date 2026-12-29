@@ -36,6 +36,8 @@ docker compose up -d --build
 アプリに認証機能はありません。公開範囲は Tailscale のアクセス制御で管理してください。
 停止は `docker compose down`、テストは `docker compose exec app npm test` です。
 
+Compose は `.git` や `.env` を含むリポジトリ全体を読み取り専用でマウントします。ホストの依存が優先されるため、イメージ内の依存を使う場合は `node_modules` のない作業ディレクトリで起動してください。配信対象はビルド成果物だけです。
+
 ## 使い方
 
 1.  依存関係をインストールします: `npm install`

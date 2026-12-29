@@ -2,16 +2,11 @@ services:
   app:
     build: .
     init: true
+    working_dir: /app/src
+    command: ["npm", "run", "build", "--", "--watch", "--outDir", "/app/dist", "--emptyOutDir"]
     volumes:
-      - ./main.ts:/app/main.ts:ro
-      - ./js:/app/js:ro
-      - ./images:/app/images:ro
-      - ./tsconfig.json:/app/tsconfig.json:ro
-      - ./vite.config.js:/app/vite.config.js:ro
-      - ./vitest.config.js:/app/vitest.config.js:ro
-      - ./tests:/app/tests:ro
-      - ./scripts:/app/scripts:ro
-      - ./index.html:/app/index.html:ro
+      # File mounts retain old inodes after Git replacements. Keep /app/node_modules outside the read-only source.
+      - .:/app/src:ro
       - dist:/app/dist
     healthcheck:
       test: ["CMD", "test", "-s", "/app/dist/index.html"]

@@ -11,13 +11,13 @@ CI で実行するコマンドは `.github/workflows/ci-gate.yml` を正本と�
 docker compose up -d --build
 ```
 
-`http://127.0.0.1:18080` を開く（根拠: `compose.yaml:26-27`）。2つのサービスで構成する。
+`http://127.0.0.1:18080` を開く（根拠: `compose.yaml:21-22`）。2つのサービスで構成する。
 
-- `app`: `npm run build -- --watch`（`vite build --watch`）を動かし、バンドル済みの `index.html` とアセット一式を `dist` volume に書く（根拠: `Dockerfile:5`、`package.json:11`、`compose.yaml:15`）。
-- `web`: nginx が `dist` volume のみを公開ルートとして配信する。`dist/index.html` ができるまで待つよう、`app` の healthcheck に依存させている（根拠: `compose.yaml:16-29`）。
+- `app`: リポジトリ全体を読み取り専用で `/app/src` にマウントする。`.git` や `.env` も読み取れる。ここで `npm run build -- --watch --outDir /app/dist --emptyOutDir` を実行し、Git がファイルを置換した後も新しいソースから再ビルドする（根拠: `compose.yaml:5-10`）。
+- `web`: nginx が `dist` volume のみを公開ルートとして配信する。`dist/index.html` ができるまで待つよう、`app` の healthcheck に依存させている（根拠: `compose.yaml:11-24`）。
 
 ソースを保存すると再ビルドされるが、ブラウザへの自動反映はない。再読み込みが必要である（根拠: `README.md:23-24`）。
-npm 依存はイメージ作成時に入れるため、`package.json` や `package-lock.json` を変えたときは `--build` で作り直す（根拠: `Dockerfile:3-4`）。
+ホストに `node_modules` や `dist` は不要。依存定義を変更したら `--build` でイメージを作り直す（根拠: `Dockerfile:2-4`、`compose.yaml:5-10`）。
 
 停止は `docker compose down` で行う。
 
