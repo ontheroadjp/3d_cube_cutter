@@ -59,12 +59,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      NEEDS_JSON: ${{ toJSON(needs.*.result) }}
+      NEEDS_JSON: ${{ toJSON(needs) }}
     steps:
       - name: Check registered jobs
         run: |
           jq -e '
-            type == "array" and
-            length > 0 and
-            all(.[]; . == "success")
+            . as $needs |
+            type == "object" and
+            (["typecheck", "build", "test"] | all(.[]; ($needs[.] | type == "object" and .result == "success"))) and
+            ($needs | to_entries | all(.[]; (.value | type == "object" and .result == "success")))
           ' <<< "$NEEDS_JSON"

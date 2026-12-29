@@ -5,14 +5,14 @@ Summary: GitHub Actions の構成と、CI が保証する範囲。
 
 ## 構成
 
-CI 定義は `.github/workflows/ci-gate.yml` のみで、pull request ごとに次のジョブを Node.js 24 で実行する（根拠: `.github/workflows/ci-gate.yml:1-70`）。
+CI 定義は `.github/workflows/ci-gate.yml` のみで、pull request ごとに次のジョブを Node.js 24 で実行する（根拠: `.github/workflows/ci-gate.yml:1-71`）。
 
 | ジョブ | 実行内容 | 根拠 |
 |---|---|---|
 | `typecheck` | `npm ci --no-audit --no-fund` の後に `npm run typecheck` を実行する | `.github/workflows/ci-gate.yml:6-20` |
 | `build` | `npm ci --no-audit --no-fund` の後に `npm run build` と `npm run test:browser`（外部 JS 遮断下の起動確認）を実行する | `.github/workflows/ci-gate.yml:22-37` |
 | `test` | `npm ci --no-audit --no-fund` の後に `npm test` を実行する | `.github/workflows/ci-gate.yml:39-53` |
-| `ci-gate` | `needs: [typecheck, build, test]` の結果を集約し、空でなく全ジョブが `success` のときだけ通過する（失敗・キャンセル・スキップはいずれも不合格） | `.github/workflows/ci-gate.yml:56-70` |
+| `ci-gate` | `toJSON(needs)` を検証し、`typecheck`・`build`・`test` がすべて存在して `success` であり、かつ `needs` に登録された全ジョブが `success` のときだけ通過する（未登録・失敗・キャンセル・スキップはいずれも不合格） | `.github/workflows/ci-gate.yml:56-71` |
 
 ワークフロー全体の `permissions` は空とし、チェックアウトを行うジョブだけに `contents: read` と `persist-credentials: false` を設定している（根拠: `.github/workflows/ci-gate.yml:3`、`.github/workflows/ci-gate.yml:9-14`）。
 
