@@ -442,8 +442,10 @@ class App {
                 this.selection.toggleVertexLabels(display.showVertexLabels);
                 this.cutter.refreshEdgeHighlightColors();
                 this.cutter.updateCutPointMarkers(this.objectModelManager.resolveCutIntersectionPositions());
-                const solid = model?.ssot;
-                this.netManager.update(this.objectModelManager.getCutSegments(), solid, this.resolver);
+                const netSolid = this.objectModelManager.getNetDisplaySolid();
+                if (netSolid) {
+                    this.netManager.update(this.objectModelManager.getCutSegments(), netSolid, this.resolver);
+                }
                 this.selection.updateSplitLabels(this.objectModelManager.getCutIntersections());
                 break;
             }
@@ -575,8 +577,10 @@ class App {
         this.cutter.reset();
         this.objectModelManager.clearCutIntersections();
         this.objectModelManager.syncFromCube();
-        const solid = this.objectModelManager.getModel()?.ssot;
-        this.netManager.update([], solid, this.resolver);
+        const netSolid = this.objectModelManager.getNetDisplaySolid();
+        if (netSolid) {
+            this.netManager.update([], netSolid, this.resolver);
+        }
         this.isCutExecuted = false;
         this.snappedPointInfo = null;
         this.highlightMarker.visible = false;
@@ -2679,9 +2683,9 @@ class App {
                             clearTimeout(this.netPreCameraTimeout);
                         }
                         this.netPreCameraTimeout = setTimeout(() => {
-                            const solid = this.objectModelManager.getModel()?.ssot;
-                            if (solid) {
-                                this.netManager.update(this.objectModelManager.getCutSegments(), solid, this.resolver);
+                            const netSolid = this.objectModelManager.getNetDisplaySolid();
+                            if (netSolid) {
+                                this.netManager.update(this.objectModelManager.getCutSegments(), netSolid, this.resolver);
                             }
                             this.updateNetPlaybackState({
                                 playbackMode: this.netPlaybackMode,

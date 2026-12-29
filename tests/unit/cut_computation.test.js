@@ -185,6 +185,23 @@ describe('exact unified cut computation', () => {
     expect(state).toBeNull();
   });
 
+  it('rejects raw snap IDs whose numerator or denominator exceeds Number.MAX_SAFE_INTEGER before Number rounding', () => {
+    const { ssot, resolver } = createSolidAndResolver({ lx: 8, ly: 8, lz: 8 });
+    // 9007199254740993 / 18014398509481984 would round to 9007199254740992 / 18014398509481984 = 1/2 in IEEE 754.
+    const unsafePrecisionLossId = 'E:0-1@9007199254740993/18014398509481984';
+    expect(computeCutState(ssot, [unsafePrecisionLossId, 'E:1-2@1/2', 'E:1-5@1/2'], resolver)).toBeNull();
+
+    // Also reject unsafe fractions resolved indirectly through vertexSnapMap.
+    const resolverWithUnsafeMap = new GeometryResolver({
+      size: ssot.meta.size,
+      indexMap: getDefaultIndexMap()
+    });
+    resolverWithUnsafeMap.setVertexSnapMap({ 'V:1000': unsafePrecisionLossId });
+    expect(
+      computeCutState(ssot, ['V:1000', 'E:1-2@1/2', 'E:1-5@1/2'], resolverWithUnsafeMap)
+    ).toBeNull();
+  });
+
   it('keeps model.ssot unchanged across CutService executeCut and flip', () => {
     const scene = new THREE.Scene();
     const cube = new Cube(scene, 8);

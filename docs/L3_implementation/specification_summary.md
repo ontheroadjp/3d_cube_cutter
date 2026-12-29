@@ -39,7 +39,7 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 座標は `ssot` に含めない。座標を正にすると誤差で構造が崩れるため、必要なときに `GeometryResolver` が ID から計算する（根拠: `js/geometry/GeometryResolver.ts:52-72`）。
 
-`ObjectModelManager` が更新と通知を担い、`SSOT_UPDATED`、`CUT_RESULT_UPDATED`、`NET_DERIVED_UPDATED`、`ERROR` などを発行する。表示や展開の対象立体は `getActiveSolid()` で取得する（根拠: `js/model/objectModelManager.ts:69-74`、`js/model/objectModelManager.ts:378-385`）。
+`ObjectModelManager` が更新と通知を担い、`SSOT_UPDATED`、`CUT_RESULT_UPDATED`、`NET_DERIVED_UPDATED`、`ERROR` などを発行する。表示や 3D 展開の対象立体は `getActiveSolid()`、2D 展開図用の残存元面ビューは `getNetDisplaySolid()` で取得する（根拠: `js/model/objectModelManager.ts:69-74`、`js/model/objectModelManager.ts:364-401`）。
 
 ## 構造 ID
 
@@ -59,14 +59,14 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 1. ポインタ位置から頂点または辺を選ぶ。辺上では始点からの長さを整数に丸めた位置へ吸着する（根拠: `main.ts:868-948`）。
 2. 3点目で `CutService.executeCut` を呼ぶ。一直線上に並ぶ3点は選択時に拒否する（根拠: `main.ts:809-828`）。
-3. `computeCutState`（`js/cutter/CutComputation.ts`）が `js/geometry/rational.ts` の `BigInt` 厳密有理数演算（epsilon・1/1000 丸めなし）を用いて、正規化座標上で平面・頂点の表裏・既約分数の辺交点・クリップ済み元面・未対半辺サイクルからの断面多角形・隣接関係を一括計算する。一直線上または立体内部を分割しない平面（既存面と一致する場合など）は `null` を返す（根拠: `js/cutter/CutComputation.ts:211-443`、`js/geometry/rational.ts:22-177`）。
+3. `computeCutState`（`js/cutter/CutComputation.ts`）が `js/geometry/rational.ts` の `BigInt` 厳密有理数演算（epsilon・1/1000 丸めなし）を用いて、正規化座標上で平面・頂点の表裏・既約分数の辺交点・クリップ済み元面・未対半辺サイクルからの断面多角形・隣接関係を一括計算する。一直線上または立体内部を分割しない平面（既存面と一致する場合など）や `Number.MAX_SAFE_INTEGER` を超える分数は `null` を返す（根拠: `js/cutter/CutComputation.ts:231-538`、`js/geometry/rational.ts:22-177`）。
 4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:171-244`、`js/cutter/CutService.ts:39-57`）。
-5. `syncCutState` が切断入力を `cutInput` に、切断結果と派生立体を `derived.cut` に反映して `CUT_RESULT_UPDATED` を通知する（根拠: `js/model/objectModelManager.ts:427-606`）。
+5. `syncCutState` が切断入力を `cutInput` に、切断結果と派生立体を `derived.cut` に反映して `CUT_RESULT_UPDATED` を通知する（根拠: `js/model/objectModelManager.ts:452-634`）。
 6. 解説文も同じ `cutState.outlineRefs` から生成して UI に渡す（根拠: `js/cutter/CutService.ts:74-79`）。
 
 残る立体は `Cube` がモデルのアクティブ立体（`derived.cut?.solid ?? ssot`）から描くため、CSG の結果メッシュは非表示にし、取り除いた側の表示だけに CSG メッシュを使う（根拠: `js/Cutter.ts:224-228`、`js/Cube.ts:141-151`）。
 
-切断後も `ssot` は元の立体のまま変更せず、派生立体（`derived.cut.solid`）に新しい仮想頂点（`V:1000` から連番）と元辺上の位置の対応（`vertexSnapMap`）を保持する（根拠: `js/model/objectModelManager.ts:427-555`）。反転時も `syncFromCube` で作り直さず、不変の `ssot` と反転フラグから再導出する（根拠: `main.ts:2259-2265`）。
+切断後も `ssot` は元の立体のまま変更せず、派生立体（`derived.cut.solid`）に新しい仮想頂点（`V:1000` から連番）と元辺上の位置の対応（`vertexSnapMap`）を保持する（根拠: `js/model/objectModelManager.ts:452-583`）。反転時も `syncFromCube` で作り直さず、不変の `ssot` と反転フラグから再導出する（根拠: `main.ts:2263-2269`）。
 
 ## 表示の同期
 
@@ -128,4 +128,4 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 `docs/L0_philosophy/` と `docs/L1_specification/` を読むときは、次の差に注意する。
 
 - 切断の入力（3点）は切断実行時に `ObjectModel.cutInput` へ反映されるが、選択途中の状態は引き続き `SelectionManager` が保持する（根拠: `docs/L1_specification/object_3d_model/01_ssot.md:31-35`、`js/SelectionManager.ts:131-133`、`js/model/objectModel.ts:89-92`）。
-- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、クリック時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:206-215`、`main.ts:819`）。
+- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、クリック時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:224-235`、`main.ts:819`）。

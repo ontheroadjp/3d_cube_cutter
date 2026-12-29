@@ -36,6 +36,25 @@ import type { ObjectCutAdjacency, SolidSSOT, TopologyIndex } from '../model/obje
 import { buildTopologyIndex } from '../model/topologyIndex.js';
 
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const RAW_EDGE_SNAP_RE = /^E:\d+-\d+@(\d+)\/(\d+)$/;
+
+/**
+ * Validates raw edge snap fraction digits with BigInt before parseSnapPointId converts them
+ * with Number(...), preventing IEEE 754 precision loss from silently reducing unsafe ratios.
+ */
+const hasSafeSnapPointFraction = (rawId: SnapPointID): boolean => {
+  if (typeof rawId !== 'string') return false;
+  const match = rawId.trim().match(RAW_EDGE_SNAP_RE);
+  if (!match) return true;
+  const numerator = BigInt(match[1]);
+  const denominator = BigInt(match[2]);
+  return (
+    denominator > 0n &&
+    numerator <= denominator &&
+    numerator <= MAX_SAFE_BIGINT &&
+    denominator <= MAX_SAFE_BIGINT
+  );
+};
 
 export type CutComputationOptions = {
   topologyIndex?: TopologyIndex | null;
@@ -113,6 +132,7 @@ const resolveSnapPointR = (
   vertexSnapMap: Record<string, SnapPointID>,
   visited: Set<string> = new Set()
 ): Vec3R | null => {
+  if (!hasSafeSnapPointFraction(snapId)) return null;
   const parsed = normalizeSnapPointId(parseSnapPointId(snapId));
   if (!parsed) return null;
 
@@ -227,7 +247,7 @@ export const computeCutState = (
   const selectedCanonicalIds = new Set<SnapPointID>();
   for (let i = 0; i < snapIds.length; i++) {
     const rawId = snapIds[i];
-    if (typeof rawId !== 'string') return null;
+    if (typeof rawId !== 'string' || !hasSafeSnapPointFraction(rawId)) return null;
     const canonical = canonicalizeSnapPointId(rawId);
     if (!canonical) return null;
     const point = resolveSnapPointR(canonical, indexMap, vertexSnapMap);
