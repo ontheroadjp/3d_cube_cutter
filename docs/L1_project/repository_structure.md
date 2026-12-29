@@ -28,7 +28,7 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 |---|---|---|
 | `js/model/` | SSOT・表示・派生の3層を持つ `ObjectModel` と、その更新・通知 | `js/model/objectModel.ts:152-160` |
 | `js/structure/` | 直方体の頂点・辺・面の初期構造の生成 | `js/structure/structureModel.ts:95-164` |
-| `js/geometry/` | 構造 ID の解析・正規化と、ID から座標への解決 | `js/geometry/snapPointId.ts:9-34`、`js/geometry/GeometryResolver.ts:7` |
+| `js/geometry/` | 構造 ID の解析・正規化、ID から座標への解決、`BigInt` 厳密有理数・平面演算 | `js/geometry/snapPointId.ts:9-34`、`js/geometry/GeometryResolver.ts:7`、`js/geometry/rational.ts:6-177` |
 | `js/cutter/`、`js/Cutter.ts` | 切断計算、CSG、切断線の描画、切断結果のモデル反映 | `js/cutter/CutService.ts:37-84` |
 | `js/Cube.ts` | モデルから Three.js の表示物を同期する View | `js/Cube.ts:137-165` |
 | `js/SelectionManager.ts` | 切断点の選択とマーカー・分割ラベル | `js/SelectionManager.ts:63-117` |
