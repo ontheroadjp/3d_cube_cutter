@@ -789,17 +789,14 @@ class App {
         }
 
         const snapIds = state.cut && Array.isArray(state.cut.snapPoints) ? state.cut.snapPoints : [];
-        this.selection.reset();
-        snapIds.forEach((snapId: string) => this.selection.addPointFromSnapId(snapId));
-
         const inverted = state.cut ? !!state.cut.inverted : false;
-        this.cutter.setCutInverted(inverted, false);
-
-        if (snapIds.length >= 3) {
-            const solid = this.objectModelManager.getOriginalSolid();
-            const success = this.cutService.executeCut({ snapIds, structure: solid });
-            this.isCutExecuted = !!success;
-        }
+        const solid = this.objectModelManager.getOriginalSolid();
+        const success = this.cutService.restorePresetCut({
+            snapIds,
+            inverted,
+            structure: solid
+        });
+        this.isCutExecuted = !!success;
     }
 
     // --- Event Handlers ---

@@ -60,13 +60,13 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 1. ポインタ位置から頂点または辺を選ぶ。辺上では始点からの長さを整数に丸めた位置へ吸着する（根拠: `main.ts:868-948`）。
 2. 3点目で `CutService.executeCut` を呼ぶ。一直線上に並ぶ3点は選択時に拒否する（根拠: `main.ts:809-828`）。
 3. `computeCutState`（`js/cutter/CutComputation.ts`）が `js/geometry/rational.ts` の `BigInt` 厳密有理数演算（epsilon・1/1000 丸めなし）を用いて、正規化座標上で平面・頂点の表裏・既約分数の辺交点・クリップ済み元面・未対半辺サイクルからの断面多角形・隣接関係を一括計算する。一直線上または立体内部を分割しない平面（既存面と一致する場合など）や `Number.MAX_SAFE_INTEGER` を超える分数は `null` を返す（根拠: `js/cutter/CutComputation.ts:231-538`、`js/geometry/rational.ts:22-177`）。
-4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:171-244`、`js/cutter/CutService.ts:39-57`）。
+4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:171-244`、`js/cutter/CutService.ts:40-58`）。
 5. `syncCutState` が切断入力を `cutInput` に、切断結果と派生立体を `derived.cut` に反映して `CUT_RESULT_UPDATED` を通知する（根拠: `js/model/objectModelManager.ts:452-634`）。
-6. 解説文も同じ `cutState.outlineRefs` から生成して UI に渡す（根拠: `js/cutter/CutService.ts:74-79`）。
+6. 解説文も同じ `cutState.outlineRefs` から生成して UI に渡す（根拠: `js/cutter/CutService.ts:75-81`）。
 
 残る立体は `Cube` がモデルのアクティブ立体（`derived.cut?.solid ?? ssot`）から描くため、CSG の結果メッシュは非表示にし、取り除いた側の表示だけに CSG メッシュを使う（根拠: `js/Cutter.ts:224-228`、`js/Cube.ts:141-151`）。
 
-切断後も `ssot` は元の立体のまま変更せず、派生立体（`derived.cut.solid`）に新しい仮想頂点（`V:1000` から連番）と元辺上の位置の対応（`vertexSnapMap`）を保持する（根拠: `js/model/objectModelManager.ts:452-583`）。反転時も `syncFromCube` で作り直さず、不変の `ssot` と反転フラグから再導出する（根拠: `main.ts:2263-2269`）。
+切断後も `ssot` は元の立体のまま変更せず、派生立体（`derived.cut.solid`）に新しい仮想頂点（`V:1000` から連番）と元辺上の位置の対応（`vertexSnapMap`）を保持する（根拠: `js/model/objectModelManager.ts:452-583`）。反転時も `syncFromCube` で作り直さず、不変の `ssot` と反転フラグから再導出する（根拠: `main.ts:2260-2266`）。
 
 ## 表示の同期
 
@@ -98,7 +98,7 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 ## ユーザープリセット
 
-`UserPresetState` には寸法・頂点ラベル・切断点・反転・切断結果・表示設定を保存する（根拠: `js/types.ts:76-86`）。切断点は座標ではなく構造 ID で保存し、適用時は保存済みの `cut.result` を使わず `snapPoints` と `inverted` から切断を再計算する（根拠: `js/presets/userPresetState.ts:34-41`、`main.ts:785-799`）。
+`UserPresetState` には寸法・頂点ラベル・切断点・反転・切断結果・表示設定を保存する（根拠: `js/types.ts:76-86`）。切断点は座標ではなく構造 ID で保存し、適用時は `CutService.restorePresetCut` が全 `snapPoints` を座標解決前に `BigInt` 検査したうえで、保存済みの `cut.result` を使わず `snapPoints` と `inverted` から切断を再計算する（根拠: `js/presets/userPresetState.ts:34-41`、`js/cutter/CutService.ts:86-117`、`main.ts:791-799`）。
 
 保存先は IndexedDB の `3d_cube_cutter` / `user_presets`（版 1、キー `id`）。使えない環境では何も保存しないアダプタに切り替える（根拠: `js/storage/storageAdapter.ts:16-43`、`main.ts:464-468`）。
 
@@ -120,7 +120,7 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 ## 現在の制限
 
 - **寸法が変わらない**: `Cube.createCube` が空実装のため、設定画面やプリセットからの寸法変更は反映されず、初期値の 8 のままになる（根拠: `js/Cube.ts:837-840`、`js/Cube.ts:852`、`main.ts:292`、`main.ts:1395-1402`）。
-- **解説文に ID が出る**: 解説文の生成には `ssot` を渡すが、`ssot` の頂点はラベルを持たない。このため頂点名ではなく `V:0` や `E:1-5` が表示される（根拠: `js/cutter/CutService.ts:76-80`、`js/model/objectModel.ts:10-12`、`js/education/explanationGenerator.ts:14-46`）。
+- **解説文に ID が出る**: 解説文の生成には `ssot` を渡すが、`ssot` の頂点はラベルを持たない。このため頂点名ではなく `V:0` や `E:1-5` が表示される（根拠: `js/cutter/CutService.ts:76-81`、`js/model/objectModel.ts:10-12`、`js/education/explanationGenerator.ts:14-46`）。
 - **学習モードが画面にない**: `docs/L1_project/project_overview.md` を参照する。
 
 ## 設計仕様・ポリシーとの差
@@ -128,4 +128,4 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 `docs/L0_philosophy/` と `docs/L1_specification/` を読むときは、次の差に注意する。
 
 - 切断の入力（3点）は切断実行時に `ObjectModel.cutInput` へ反映されるが、選択途中の状態は引き続き `SelectionManager` が保持する（根拠: `docs/L1_specification/object_3d_model/01_ssot.md:31-35`、`js/SelectionManager.ts:131-133`、`js/model/objectModel.ts:89-92`）。
-- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、クリック時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:224-235`、`main.ts:819`）。
+- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、クリック時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:224-235`、`main.ts:820`）。

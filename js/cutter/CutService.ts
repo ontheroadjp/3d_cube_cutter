@@ -6,6 +6,7 @@ import type { UIManager } from '../UIManager.js';
 import type { GeometryResolver } from '../geometry/GeometryResolver.js';
 import type { SolidSSOT } from '../model/objectModel.js';
 import { generateExplanation } from '../education/explanationGenerator.js';
+import { hasSafeSnapPointFraction } from './CutComputation.js';
 
 const INVALID_CUT_MESSAGE = 'この3点では立体を切断できません。点を選択し直してください。';
 
@@ -80,5 +81,38 @@ export class CutService {
     this.ui.setExplanation(explanation);
 
     return true;
+  }
+
+  restorePresetCut({
+    snapIds,
+    inverted = false,
+    structure
+  }: {
+    snapIds?: SnapPointID[];
+    inverted?: boolean;
+    structure?: SolidSSOT | null;
+  } = {}): boolean {
+    const ids = Array.isArray(snapIds) ? snapIds : [];
+    this.selection.reset();
+
+    // Validate every raw snap ID with BigInt before selection/resolver calls so denominators
+    // with 309+ digits cannot convert to Infinity and hang normalizeSnapPointId -> gcd.
+    if (ids.some((id) => !hasSafeSnapPointFraction(id))) {
+      this.cutter.setCutInverted(false, false);
+      if (this.ui && typeof this.ui.showMessage === 'function') {
+        this.ui.showMessage(INVALID_CUT_MESSAGE, 'warning');
+      }
+      return false;
+    }
+
+    ids.forEach((snapId) => this.selection.addPointFromSnapId(snapId));
+    this.cutter.setCutInverted(!!inverted, false);
+
+    if (ids.length < 3) {
+      return false;
+    }
+
+    const solid = structure ?? this.objectModelManager.getOriginalSolid();
+    return this.executeCut({ snapIds: ids, structure: solid });
   }
 }

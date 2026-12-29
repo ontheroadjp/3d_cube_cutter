@@ -42,7 +42,7 @@ const RAW_EDGE_SNAP_RE = /^E:\d+-\d+@(\d+)\/(\d+)$/;
  * Validates raw edge snap fraction digits with BigInt before parseSnapPointId converts them
  * with Number(...), preventing IEEE 754 precision loss from silently reducing unsafe ratios.
  */
-const hasSafeSnapPointFraction = (rawId: SnapPointID): boolean => {
+export const hasSafeSnapPointFraction = (rawId: SnapPointID): boolean => {
   if (typeof rawId !== 'string') return false;
   const match = rawId.trim().match(RAW_EDGE_SNAP_RE);
   if (!match) return true;

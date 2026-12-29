@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { computeCutState } from '../../js/cutter/CutComputation.js';
 import { Cutter } from '../../js/Cutter.js';
 import { CutService } from '../../js/cutter/CutService.js';
+import { SelectionManager } from '../../js/SelectionManager.js';
 import { Cube } from '../../js/Cube.js';
 import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
 import { getDefaultIndexMap } from '../../js/geometry/indexMap.js';
@@ -279,5 +280,79 @@ describe('exact unified cut computation', () => {
     expect(cutService.executeCut({ snapIds: saved.cut.snapPoints })).toBe(true);
     expect(manager.getModel().ssot).toEqual(beforeSsot);
     expect(manager.getActiveSolid()).toEqual(flippedActiveSolid);
+  });
+
+  it('rejects saved presets with 309+ digit denominators before selection resolution without hanging', () => {
+    const scene = new THREE.Scene();
+    const cube = new Cube(scene, 8);
+    const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
+    const ui = {
+      getDisplayState: () => DEFAULT_DISPLAY,
+      setExplanation: vi.fn(),
+      showMessage: vi.fn(),
+      updateSelectionCount: vi.fn()
+    };
+    const selection = new SelectionManager(scene, cube, ui, resolver);
+    const addPointSpy = vi.spyOn(selection, 'addPointFromSnapId');
+    const manager = new ObjectModelManager({ cube, resolver, ui, selection });
+    manager.build(DEFAULT_DISPLAY);
+    const originalSsot = structuredClone(manager.getModel().ssot);
+    const cutter = new Cutter(scene);
+    const cutService = new CutService({ cutter, objectModelManager: manager, selection, resolver, ui });
+
+    const hugeDenomId = `E:0-1@1/${'1'.padEnd(310, '0')}`;
+
+    // Case 1: 3 points including a 310-digit denominator (would become Infinity -> NaN infinite loop in gcd).
+    const okThree = cutService.restorePresetCut({
+      snapIds: ['V:0', hugeDenomId, 'V:2'],
+      inverted: true
+    });
+    expect(okThree).toBe(false);
+    expect(addPointSpy).not.toHaveBeenCalled();
+    expect(selection.getSelectedSnapIds()).toEqual([]);
+    expect(ui.showMessage).toHaveBeenCalledTimes(1);
+    expect(cutter.getCutState()).toBeNull();
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getActiveSolid()).toEqual(originalSsot);
+
+    // Case 2: fewer than 3 points including a 310-digit denominator.
+    ui.showMessage.mockClear();
+    addPointSpy.mockClear();
+    const okTwo = cutService.restorePresetCut({
+      snapIds: ['V:0', hugeDenomId],
+      inverted: false
+    });
+    expect(okTwo).toBe(false);
+    expect(addPointSpy).not.toHaveBeenCalled();
+    expect(selection.getSelectedSnapIds()).toEqual([]);
+    expect(ui.showMessage).toHaveBeenCalledTimes(1);
+    expect(cutter.getCutState()).toBeNull();
+
+    ui.showMessage.mockClear();
+    addPointSpy.mockClear();
+    const okOne = cutService.restorePresetCut({
+      snapIds: [hugeDenomId],
+      inverted: false
+    });
+    expect(okOne).toBe(false);
+    expect(addPointSpy).not.toHaveBeenCalled();
+    expect(selection.getSelectedSnapIds()).toEqual([]);
+    expect(ui.showMessage).toHaveBeenCalledTimes(1);
+
+    // Case 3: normal preset still restores selection, inversion, and cut cleanly.
+    ui.showMessage.mockClear();
+    addPointSpy.mockClear();
+    const validSnapIds = ['E:4-5@1/8', 'E:1-2@5/8', 'E:0-3@5/8'];
+    const okValid = cutService.restorePresetCut({
+      snapIds: validSnapIds,
+      inverted: true
+    });
+    expect(okValid).toBe(true);
+    expect(addPointSpy).toHaveBeenCalledTimes(3);
+    expect(selection.getSelectedSnapIds()).toEqual(validSnapIds);
+    expect(cutter.isCutInverted()).toBe(true);
+    expect(ui.showMessage).not.toHaveBeenCalled();
+    expect(ui.setExplanation).toHaveBeenLastCalledWith(expect.stringContaining('四角形'));
+    expect(manager.getModel().ssot).toEqual(originalSsot);
   });
 });
