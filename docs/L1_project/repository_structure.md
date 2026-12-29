@@ -14,7 +14,7 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 | `js/` | 機能別モジュール | 次節 |
 | `images/` | 黒板風の背景画像。例外指定した1枚以外は追跡対象外 | `.gitignore:12-13` |
 | `scripts/` | 形状検証クラスと docs 用スクリプト | `scripts/GeometryValidator.ts:16`、`scripts/validate_docs.py:112` |
-| `tests/` | Vitest のテストとブラウザ起動確認スクリプト（`tests/browser/startup.mjs`） | `vitest.config.js:6`、`package.json:14` |
+| `tests/` | Vitest のテストとブラウザの起動・操作確認（`tests/browser/startup.mjs`） | `vitest.config.js:6`、`package.json:14` |
 | `vite.config.js` | Vite のビルド設定（相対パス出力と sourcemap） | `vite.config.js:1-8` |
 | `Dockerfile`、`compose.yaml`、`compose.tailscale.yaml` | 開発環境 | `compose.yaml:1-27` |
 | `.github/` | CI 定義、issue / PR テンプレート | `.github/workflows/ci-gate.yml:1` |
@@ -37,6 +37,7 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 | `js/presets/` | 標準プリセットとユーザープリセットの状態生成 | `js/presets/PresetManager.ts:10`、`js/presets/userPresetState.ts:12` |
 | `js/storage/` | ユーザープリセットの保存先 | `js/storage/storageAdapter.ts:3-20` |
 | `js/education/` | 解説文の生成と学習問題データ | `js/education/explanationGenerator.ts:98`、`js/education/problemBank.ts:3` |
+| `js/interaction/` | タップの識別と画面座標での選択候補の判定 | `js/interaction/touchPicking.ts:1-64` |
 | `js/ui/` | React の UI | `js/ui/reactApp.ts:151-168` |
 | `js/UIManager.ts` | React 以外の DOM 操作（通知、選択数、表示状態） | `js/UIManager.ts:548-579` |
 

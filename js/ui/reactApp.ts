@@ -17,6 +17,8 @@ declare global {
 // This is a fallback to avoid errors if main.ts defines a more comprehensive one.
 // The true Engine type is in side_panel.ts
 type Engine = {
+  getSelectedSnapIds: () => string[];
+  projectSnapPointToClient: (snapId: string) => { x: number; y: number } | null;
   getDisplayState?: () => DisplayState;
   setDisplayState?: (display: DisplayState) => void;
   getPresets?: () => Preset[];

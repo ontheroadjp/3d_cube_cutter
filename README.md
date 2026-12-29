@@ -44,12 +44,12 @@ Run `npm install`, then:
 - `npm run build` to bundle the app into `dist/` (`npm run preview` serves `dist/` locally)
 - `npm run typecheck` to run TypeScript type checking
 - `npm test` to run Vitest unit/integration tests
-- `npm run test:browser` to run the headless Chrome startup check against `dist/` (blocks external JS)
+- `npm run test:browser` to check startup with external JS blocked, then test touch and mouse selection in headless Chrome against `dist/`
 
 ## Usage
 
 1.  Start the app with Docker Compose and open http://127.0.0.1:18080.
-2.  **Select Points:** Click on any edge of the cube to place a cut point (Points I, J, K).
+2.  **Select Points:** Choose 切断 (Cut), then tap or click vertices or edges to place points I, J and K. Taps near a vertex select it first.
 3.  **Cut:** Once 3 points are selected, the cut is performed automatically.
 4.  **Controls:**
     *   **Rotate:** Left-click drag

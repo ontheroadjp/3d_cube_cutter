@@ -15,6 +15,7 @@ import { initReactApp } from './js/ui/reactApp.js';
 import { ObjectModelManager, type EngineEvent } from './js/model/objectModelManager.js';
 import type { CutFacePolygon, DisplayState, LearningProblem, UserPresetState } from './js/types.js';
 import type { ObjectNetState, NetPlan } from './js/model/objectModel.js';
+import { emptyTap, pickTouch, trackTap } from './js/interaction/touchPicking.js';
 import { normalizeSnapPointId, parseSnapPointId, type SnapPointID } from './js/geometry/snapPointId.js';
 import { createLabel, createMarker } from './js/utils.js';
 
@@ -359,6 +360,11 @@ class App {
         this.useReactPresets = hasReactSidePanel || !!document.getElementById('react-topbar-root');
         this.useReactUserPresets = hasReactSidePanel || !!document.getElementById('react-user-presets-root');
         globalThis.__engine = {
+            getSelectedSnapIds: () => this.selection.getSelectedSnapIds(),
+            projectSnapPointToClient: id => {
+                const point = this.resolver.resolveSnapPoint(id);
+                return point ? this.projectClient(point, this.renderer.domElement.getBoundingClientRect()) : null;
+            },
             getDisplayState: () => this.ui.getDisplayState(),
             setDisplayState: (display) => this.applyDisplayState(display),
             getPresets: () => this.presetManager.getPresets(),
@@ -504,8 +510,20 @@ class App {
     
     bindEventListeners() {
         // Browser Events
-        window.addEventListener('click', this.handleClick.bind(this));
-        window.addEventListener('mousemove', this.handleMouseMove.bind(this));
+        let gesture = emptyTap;
+        // Observe fingers over UI without taking capture away from OrbitControls.
+        const pointer = (type: Parameters<typeof trackTap>[1]) => (e: PointerEvent) => {
+            const result = trackTap(gesture, type, e.pointerId, { x: e.clientX, y: e.clientY },
+                e.target === this.renderer.domElement && e.button === 0 && e.isPrimary);
+            gesture = result.state;
+            if (type === 'move' && e.pointerType !== 'touch') this.handleMouseMove(e);
+            if (result.tap) this.handleTap(e);
+        };
+        window.addEventListener('pointerdown', pointer('down'), true);
+        window.addEventListener('pointermove', pointer('move'), true);
+        window.addEventListener('pointerup', pointer('up'), true);
+        window.addEventListener('pointercancel', pointer('cancel'), true);
+        window.addEventListener('blur', () => { gesture = emptyTap; });
         window.addEventListener('resize', this.handleResize.bind(this));
         this.controls.addEventListener('start', () => { this.isCameraAnimating = false; });
 
@@ -800,13 +818,46 @@ class App {
     }
 
     // --- Event Handlers ---
-    handleClick(e: MouseEvent) {
+    projectClient(point: THREE.Vector3, rect: DOMRect) {
+        const { x, y, z } = point.clone().project(this.camera);
+        return { x: rect.left + (1 + x) * rect.width / 2, y: rect.top + (1 - y) * rect.height / 2, z };
+    }
+
+    touchHit(e: PointerEvent) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        const targets: { object: THREE.Mesh; start: THREE.Vector3; end?: THREE.Vector3 }[] = [];
+        for (const object of this.cube.vertexMeshes) {
+            const start = this.resolver.resolveVertex(object.userData.vertexId);
+            if (start) targets.push({ object, start });
+        }
+        for (const object of this.cube.edgeMeshes) {
+            const edge = this.resolver.resolveEdge(object.userData.edgeId);
+            if (edge) targets.push({ object, start: edge.start, end: edge.end });
+        }
+        const hit = pickTouch({ x: e.clientX, y: e.clientY }, targets.map(({ start, end }) => ({
+            start: this.projectClient(start, rect), end: end && this.projectClient(end, rect)
+        })));
+        if (!hit) return null;
+        const { object, start, end } = targets[hit.index];
+        // Orthographic projection preserves the fraction along a segment.
+        return { object, point: end ? start.clone().lerp(end, hit.ratio) : start };
+    }
+
+    handleTap(e: PointerEvent) {
         if (this.netSelectionActive) {
             this.handleNetSelectionClick(e);
             return;
         }
-        if (this.isCutExecuted) return;
-        if (this.currentMode !== 'free') return;
+        if (this.uiMode !== 'cut' || this.isCutExecuted || this.currentMode !== 'free') return;
+        if (e.pointerType === 'touch') {
+            this.selection.clearPreview();
+            this.highlightMarker.visible = false;
+            document.body.style.cursor = 'auto';
+            const hit = this.touchHit(e);
+            this.snappedPointInfo = hit ? this.resolveHit(hit) : null;
+        } else {
+            this.handleMouseMove(e);
+        }
         if (!this.snappedPointInfo) return;
         if (this.selection.isObjectSelected(this.snappedPointInfo.object)) return;
 
@@ -870,91 +921,41 @@ class App {
         }
 
         const intersects = this.raycaster.intersectObjects([...this.cube.vertexMeshes, ...this.cube.edgeMeshes]);
-        if (intersects.length > 0) {
-            const intersection = intersects[0];
-            const object = intersection.object;
-            const userData = object.userData;
-
-            if (this.selection.isObjectSelected(object)) {
-                this.highlightMarker.visible = false;
-                this.snappedPointInfo = null;
-                document.body.style.cursor = 'auto';
-                return;
-            }
-
-            let snappedPoint: THREE.Vector3;
-            let isMidpoint = false;
-            let edgeLength = null;
-            let snappedLength = null;
-
-            if (userData.type === 'vertex') {
-                const pos = userData.vertexId ? this.resolver.resolveVertex(userData.vertexId) : null;
-                if (!pos) {
-                    this.highlightMarker.visible = false;
-                    this.snappedPointInfo = null;
-                    document.body.style.cursor = 'auto';
-                    return;
-                }
-                snappedPoint = pos;
-                if (this.highlightMarker.material instanceof THREE.MeshBasicMaterial) {
-                    this.highlightMarker.material.color.set(0x808080);
-                }
-            } else {
-                if (!userData.edgeId) {
-                    this.highlightMarker.visible = false;
-                    this.snappedPointInfo = null;
-                    document.body.style.cursor = 'auto';
-                    return;
-                }
-                const resolved = this.resolver.resolveEdge(userData.edgeId);
-                if (!resolved) {
-                    this.highlightMarker.visible = false;
-                    this.snappedPointInfo = null;
-                    document.body.style.cursor = 'auto';
-                    return;
-                }
-                const edgeStart = resolved.start;
-                const edgeEnd = resolved.end;
-                const edgeDir = new THREE.Vector3().subVectors(edgeEnd, edgeStart);
-                edgeLength = edgeDir.length();
-                edgeDir.normalize();
-                const intersectVec = new THREE.Vector3().subVectors(intersection.point, edgeStart);
-                let projectedLength = intersectVec.dot(edgeDir);
-                snappedLength = Math.round(projectedLength);
-                snappedLength = Math.max(0, Math.min(edgeLength, snappedLength));
-                snappedPoint = edgeStart.clone().add(edgeDir.multiplyScalar(snappedLength));
-                isMidpoint = Math.abs(snappedLength - edgeLength / 2) < 0.1;
-                
-                if (this.highlightMarker.material instanceof THREE.MeshBasicMaterial) {
-                    this.highlightMarker.material.color.set(isMidpoint ? 0x00ff00 : 0x808080);
-                }
-                this.selection.previewSplit(userData.edgeId || userData.index, snappedPoint);
-            }
-            this.highlightMarker.position.copy(snappedPoint);
-            this.highlightMarker.visible = true;
-            let snapId: string | null = null;
-            if (userData.type === 'vertex') {
-                snapId = userData.vertexId || null;
-            } else if (userData.type === 'edge' && edgeLength !== null && snappedLength !== null) {
-                if (userData.edgeId) {
-                    const denominator = Math.round(edgeLength);
-                    const numerator = Math.round(snappedLength);
-                    snapId = this.cube.getSnapPointIdForEdgeId(userData.edgeId, numerator, denominator);
-                }
-            }
-            if (!snapId) {
-                this.highlightMarker.visible = false;
-                this.snappedPointInfo = null;
-                document.body.style.cursor = 'auto';
-                return;
-            }
-            this.snappedPointInfo = { point: snappedPoint, object: object, isMidpoint: isMidpoint, snapId };
-            document.body.style.cursor = 'pointer';
-        } else {
-            this.highlightMarker.visible = false;
-            this.snappedPointInfo = null;
-            document.body.style.cursor = 'auto';
+        const hit = intersects[0];
+        const snap = hit && !this.selection.isObjectSelected(hit.object) ? this.resolveHit(hit) : null;
+        this.snappedPointInfo = snap;
+        this.highlightMarker.visible = !!snap;
+        document.body.style.cursor = snap ? 'pointer' : 'auto';
+        if (!snap) return;
+        if (this.highlightMarker.material instanceof THREE.MeshBasicMaterial) {
+            this.highlightMarker.material.color.set(snap.isMidpoint ? 0x00ff00 : 0x808080);
         }
+        if (snap.object.userData.type === 'edge') {
+            this.selection.previewSplit(snap.object.userData.edgeId, snap.point);
+        }
+        this.highlightMarker.position.copy(snap.point);
+    }
+
+    resolveHit({ object, point }: { object: THREE.Object3D; point: THREE.Vector3 }) {
+        const { type, vertexId, edgeId } = object.userData;
+        if (type === 'vertex') {
+            if (typeof vertexId !== 'string') return null;
+            const position = this.resolver.resolveVertex(vertexId);
+            return position ? { object, point: position, snapId: vertexId, isMidpoint: false } : null;
+        }
+        if (typeof edgeId !== 'string' || !edgeId) return null;
+        const edge = this.resolver.resolveEdge(edgeId);
+        if (!edge) return null;
+        const direction = edge.end.clone().sub(edge.start);
+        const length = direction.length();
+        const projected = point.clone().sub(edge.start).dot(direction.normalize());
+        const snapped = Math.max(0, Math.min(length, Math.round(projected)));
+        const snapId = this.cube.getSnapPointIdForEdgeId(edgeId, Math.round(snapped), Math.round(length));
+        if (!snapId) return null;
+        return {
+            object, snapId, point: edge.start.clone().addScaledVector(direction, snapped),
+            isMidpoint: Math.abs(snapped - length / 2) < 0.1
+        };
     }
 
     handleResize() {
