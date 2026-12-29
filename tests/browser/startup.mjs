@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { checkSelection } from './touch-selection.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../../dist');
@@ -154,6 +155,7 @@ async function runStartupCheck() {
     console.log(
       `Browser startup check passed (${Math.round(canvasBox.width)}x${Math.round(canvasBox.height)} canvas, React panel visible, 0 external JS requests, 0 uncaught errors).`
     );
+    await checkSelection(browser, baseUrl);
   } finally {
     if (browser) {
       await browser.close();
