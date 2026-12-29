@@ -57,8 +57,8 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 ## 切断
 
-1. ポインタ位置から頂点または辺を選ぶ。辺上では始点からの長さを整数に丸めた位置へ吸着する（根拠: `main.ts:868-948`）。
-2. 3点目で `CutService.executeCut` を呼ぶ。一直線上に並ぶ3点は選択時に拒否する（根拠: `main.ts:809-828`）。
+1. canvas 上で始まった主ボタン操作を window の Pointer Events で追跡する。開始位置から 10 CSS px を超える移動・複数指操作・キャンセルでは選択しない。基準面選択中は面を選ぶ。それ以外では切断モードかつ自由操作時だけ点を追加する（根拠: `main.ts:513-526,846-862`、`js/interaction/touchPicking.ts:1-34`）。
+2. タッチは終了位置から 22 CSS px 以内の最も近い頂点、なければ辺を選ぶ。最短距離との差が 1 CSS px 未満なら手前を優先する。マウス・ペンは Raycaster を使う。辺上では始点からの長さを整数に丸める。一直線上の3点は拒否し、有効な3点目で切断する（根拠: `main.ts:821-958`、`js/interaction/touchPicking.ts:35-64`）。
 3. `computeCutState`（`js/cutter/CutComputation.ts`）が `js/geometry/rational.ts` の `BigInt` 厳密有理数演算（epsilon・1/1000 丸めなし）を用いて、正規化座標上で平面・頂点の表裏・既約分数の辺交点・クリップ済み元面・未対半辺サイクルからの断面多角形・隣接関係を一括計算する。一直線上または立体内部を分割しない平面（既存面と一致する場合など）や `Number.MAX_SAFE_INTEGER` を超える分数は `null` を返す（根拠: `js/cutter/CutComputation.ts:231-538`、`js/geometry/rational.ts:22-177`）。
 4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:171-244`、`js/cutter/CutService.ts:40-58`）。
 5. `syncCutState` が切断入力を `cutInput` に、切断結果と派生立体を `derived.cut` に反映して `CUT_RESULT_UPDATED` を通知する（根拠: `js/model/objectModelManager.ts:452-634`）。
@@ -92,7 +92,7 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 | 変数 | 値 | 役割 |
 |---|---|---|
 | `uiMode` | `rotate` / `cut` / `net` | メッセージ領域の下のバー。`cut` では回転操作を止める（`main.ts:1050-1068`） |
-| `currentMode` | `free` / `preset` / `learning` / `settings` | サイドパネル。`free` のときだけ切断点を選べる（`main.ts:804-807`、`main.ts:1101-1124`） |
+| `currentMode` | `free` / `preset` / `learning` / `settings` | サイドパネル。`free` かつ `uiMode` が `cut` のときだけ切断点を選べる（`main.ts:846-862`、`main.ts:1101-1124`） |
 
 `UIManager` には旧 UI の DOM 操作が残るが、`react-side-panel-root` があると無効になる。現在の `index.html` では常に React 側を使う（根拠: `main.ts:328-329`、`index.html:280`）。
 
@@ -130,4 +130,4 @@ Compose のビルド・型チェック・テストは、読み取り専用の `/
 `docs/L0_philosophy/` と `docs/L1_specification/` を読むときは、次の差に注意する。
 
 - 切断の入力（3点）は切断実行時に `ObjectModel.cutInput` へ反映されるが、選択途中の状態は引き続き `SelectionManager` が保持する（根拠: `docs/L1_specification/object_3d_model/01_ssot.md:31-35`、`js/SelectionManager.ts:131-133`、`js/model/objectModel.ts:89-92`）。
-- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、クリック時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:224-235`、`main.ts:820`）。
+- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、選択時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:224-235`、`main.ts:864-874`）。
