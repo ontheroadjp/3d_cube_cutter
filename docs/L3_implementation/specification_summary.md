@@ -104,6 +104,8 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 ## 実行時依存とビルド構成
 
+Compose のビルド・型チェック・テストは、読み取り専用の `/app/src` でホストのソースと設定を読み、親の `/app/node_modules` にインストールした依存を使う。ホスト側に `node_modules` がある場合はそちらが優先される。Vite の出力先は別 volume の `/app/dist` である（根拠: `Dockerfile:2-4`、`compose.yaml:5-10`）。
+
 ブラウザ向けビルド（Vite）と型チェック・テスト（TypeScript / Vitest）は、すべて `package-lock.json` から同一バージョンの依存を解決する（根拠: `package.json:10-15`、`package.json:36-44`、`index.html:283`）。
 
 | ライブラリ | 解決バージョン（`package-lock.json`） |

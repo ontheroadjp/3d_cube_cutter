@@ -35,6 +35,8 @@ Open `http://<host Tailscale IPv4>:18080` from an authorized peer.
 The app has no login. Restrict access through Tailscale rules.
 Stop with `docker compose down`. Run tests with `docker compose exec app npm test`.
 
+Compose mounts the checkout read-only, including `.git` and any `.env`. Use a checkout without `node_modules` so host packages do not override image dependencies. Only the build output is served.
+
 ### Host build
 
 Run `npm install`, then:

@@ -23,7 +23,7 @@ Summary: 目的・技術スタック・主要機能と、その提供状態の�
 | UI | React（JSX を使わず `createElement`）、Bootstrap CSS | `js/ui/reactApp.ts:1-2`、`index.html:7` |
 | テスト | Vitest + jsdom、playwright-core（起動確認） | `vitest.config.js:4-7`、`tests/browser/startup.mjs:5` |
 | パッケージ管理 | npm | `package-lock.json`、`Dockerfile:4` |
-| 開発環境 | Docker Compose（Node.js 24 + nginx） | `Dockerfile:1`、`compose.yaml:21-22` |
+| 開発環境 | Docker Compose（Node.js 24 + nginx） | `Dockerfile:1`、`compose.yaml:16-17` |
 
 ブラウザ向けビルド（Vite）とテスト（Vitest）は、どちらも `package-lock.json` から同一バージョンの依存を解決する。詳細は `docs/L3_implementation/specification_summary.md` の「実行時依存とビルド構成」を参照する。
 
