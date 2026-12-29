@@ -1,4 +1,4 @@
-import { parseSnapPointId, normalizeSnapPointId } from '../geometry/snapPointId.js';
+import { canonicalizeSnapPointId, parseSnapPointId, normalizeSnapPointId } from '../geometry/snapPointId.js';
 
 import type { SnapPointID } from '../types.js';
 
@@ -108,15 +108,19 @@ export function generateExplanation({
   const orderedIds: SnapPointID[] = [];
   const seen = new Set<SnapPointID>();
   snapIds.forEach(id => {
-    if (!id || seen.has(id)) return;
-    seen.add(id);
-    orderedIds.push(id);
+    if (!id) return;
+    const canonical = canonicalizeSnapPointId(id) || id;
+    if (seen.has(canonical)) return;
+    seen.add(canonical);
+    orderedIds.push(canonical);
   });
   if (Array.isArray(outlineRefs)) {
     outlineRefs.forEach(ref => {
-      if (!ref || !ref.id || seen.has(ref.id)) return;
-      seen.add(ref.id);
-      orderedIds.push(ref.id);
+      if (!ref || !ref.id) return;
+      const canonical = canonicalizeSnapPointId(ref.id) || ref.id;
+      if (seen.has(canonical)) return;
+      seen.add(canonical);
+      orderedIds.push(canonical);
     });
   }
   const lines = orderedIds.map(id => describeSnapPoint(id, structure || null)).filter(Boolean);

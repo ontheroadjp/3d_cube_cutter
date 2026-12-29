@@ -17,15 +17,15 @@ npm run build && npm run test:browser
 
 - 単体・統合テストの環境は jsdom、対象は `tests/**/*.test.js`（根拠: `vitest.config.js:4-7`）。
 - `tests/unit/`: モジュール単位のテスト。
-- `tests/Cutter.test.js`: 切断・反転・プリセット復元を通しで確認する。
-- `tests/geometry_validation.test.js`: 切断後の多面体が閉じていて向きが揃っているかを `GeometryValidator` で確認する。構造を正とする方針のため、見た目ではなく構造の整合を検査する（根拠: `tests/geometry_validation.test.js:48-63`、`scripts/GeometryValidator.ts:16`）。
+- `tests/Cutter.test.js`: 切断・反転・プリセット再計算を通しで確認する。
+- `tests/geometry_validation.test.js`: 切断後の多面体が閉じていて向きが揃っているかを `GeometryValidator` で確認し、既存面に一致する共面切断の拒否も検証する。構造を正とする方針のため、見た目ではなく構造の整合を検査する（根拠: `tests/geometry_validation.test.js:48-130`、`scripts/GeometryValidator.ts:16`）。
+- `tests/exhaustive_cut.test.js`: 8 cm 立方体で UI 選択可能な 92 点から選ぶ全 3 点組合せについて、独立した整数オラクルとトポロジ・既約分数・断面頂点数・解説文の整合を検証する。
 - `tests/browser/startup.mjs`: ビルド成果物の実ブラウザ起動確認。
 
 ## 無効化されているテスト
 
 `it.skip` により次の動作は自動検証されていない。
 
-- 中点を通る六角形の切断と、既存の面に一致する切断（根拠: `tests/geometry_validation.test.js:65`、`tests/geometry_validation.test.js:117`）
 - React の起動と設定用ヘルパー（根拠: `tests/unit/react_app.test.js:27-50`）
 
 ## カバレッジと型チェック

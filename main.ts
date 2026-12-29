@@ -433,10 +433,19 @@ class App {
                 break;
             }
             case "CUT_RESULT_UPDATED": {
+                const model = this.objectModelManager.getModel();
+                const display = this.objectModelManager.getDisplayState();
+                this.cube.syncWithModel(model);
+                this.objectModelManager.applyDisplayToView(display);
+                this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
+                this.cutter.setTransparency(display.cubeTransparent);
+                this.selection.toggleVertexLabels(display.showVertexLabels);
                 this.cutter.refreshEdgeHighlightColors();
                 this.cutter.updateCutPointMarkers(this.objectModelManager.resolveCutIntersectionPositions());
-                const solid = this.objectModelManager.getModel()?.ssot;
-                this.netManager.update(this.objectModelManager.getCutSegments(), solid, this.resolver);
+                const netSolid = this.objectModelManager.getNetDisplaySolid();
+                if (netSolid) {
+                    this.netManager.update(this.objectModelManager.getCutSegments(), netSolid, this.resolver);
+                }
                 this.selection.updateSplitLabels(this.objectModelManager.getCutIntersections());
                 break;
             }
@@ -568,8 +577,10 @@ class App {
         this.cutter.reset();
         this.objectModelManager.clearCutIntersections();
         this.objectModelManager.syncFromCube();
-        const solid = this.objectModelManager.getModel()?.ssot;
-        this.netManager.update([], solid, this.resolver);
+        const netSolid = this.objectModelManager.getNetDisplaySolid();
+        if (netSolid) {
+            this.netManager.update([], netSolid, this.resolver);
+        }
         this.isCutExecuted = false;
         this.snappedPointInfo = null;
         this.highlightMarker.visible = false;
@@ -778,21 +789,14 @@ class App {
         }
 
         const snapIds = state.cut && Array.isArray(state.cut.snapPoints) ? state.cut.snapPoints : [];
-        this.selection.reset();
-        snapIds.forEach((snapId: string) => this.selection.addPointFromSnapId(snapId));
-
         const inverted = state.cut ? !!state.cut.inverted : false;
-        this.cutter.setCutInverted(inverted, false);
-
-        if (snapIds.length >= 3) {
-            const solid = this.objectModelManager.getModel()?.ssot || null;
-            const success = this.cutService.executeCut({ snapIds, structure: solid || null });
-            this.isCutExecuted = !!success;
-            if (state.cut && state.cut.result) {
-                const structure = this.cube.getStructure ? this.cube.getStructure() : solid;
-                this.cutService.applyCutResultMeta(state.cut.result, snapIds, structure);
-            }
-        }
+        const solid = this.objectModelManager.getOriginalSolid();
+        const success = this.cutService.restorePresetCut({
+            snapIds,
+            inverted,
+            structure: solid
+        });
+        this.isCutExecuted = !!success;
     }
 
     // --- Event Handlers ---
@@ -1169,11 +1173,16 @@ class App {
         if (highlightPlane) {
             this.setLearningPlane(highlightPlane);
         }
-        const success = this.cutter.cut(this.cube, snapIds, this.resolver, {
-            previewOnly: true,
-            suppressOutline: true,
-            suppressMarkers: true
-        });
+        const solid = this.objectModelManager.getOriginalSolid();
+        const topologyIndex = this.objectModelManager.getModel()?.derived.topologyIndex || null;
+        this.cutter.setTopologyIndex(topologyIndex);
+        const success = solid
+            ? this.cutter.cut(solid, snapIds, this.resolver, {
+                previewOnly: true,
+                suppressOutline: true,
+                suppressMarkers: true
+            })
+            : false;
         if (!success) {
             this.ui.showMessage('解答解説の準備に失敗しました。', 'warning');
             return { totalSteps: 0 };
@@ -2252,15 +2261,14 @@ class App {
         const snapIds = this.cutter.getLastSnapIds();
         if (!snapIds || snapIds.length < 3) return;
         this.cutter.setCutInverted(!this.cutter.isCutInverted(), false);
-        this.objectModelManager.syncFromCube();
-        const solid = this.objectModelManager.getModel()?.ssot;
+        const solid = this.objectModelManager.getOriginalSolid();
         this.cutService.executeCut({ snapIds, structure: solid });
     }
 
     getSolidCenter() {
-        const model = this.objectModelManager.getModel();
-        if (!model) return new THREE.Vector3();
-        const vertices = Object.keys(model.ssot.vertices);
+        const solid = this.objectModelManager.getActiveSolid();
+        if (!solid) return new THREE.Vector3();
+        const vertices = Object.keys(solid.vertices);
         if (vertices.length === 0) return new THREE.Vector3();
         const center = new THREE.Vector3();
         let count = 0;
@@ -2327,12 +2335,12 @@ class App {
     }
 
     pickFrontFaceId(rootFaceId: string) {
-        const model = this.objectModelManager.getModel();
-        if (!model) return null;
-        const adjacency = model.derived.topologyIndex?.faceAdjacency;
+        const activeSolid = this.objectModelManager.getActiveSolid();
+        if (!activeSolid) return null;
+        const adjacency = this.objectModelManager.getActiveTopologyIndex()?.faceAdjacency;
         const candidates = adjacency?.[rootFaceId]
             ? [...adjacency[rootFaceId]]
-            : Object.keys(model.ssot.faces).filter((id) => id !== rootFaceId);
+            : Object.keys(activeSolid.faces).filter((id) => id !== rootFaceId);
         if (candidates.length === 0) return null;
         const cameraDir = this.camera.position.clone().sub(this.controls.target).normalize();
         let bestId: string | null = null;
@@ -2585,13 +2593,14 @@ class App {
             (globalThis as any).__setNetVisible(true);
         }
         const model = this.objectModelManager.getModel();
-        if (model) {
-            const cutFaceIds = Object.entries(model.presentation.faces || {})
+        const activeSolid = this.objectModelManager.getActiveSolid();
+        if (model && activeSolid) {
+            const cutFaceIds = Object.entries(this.objectModelManager.getActiveFacePresentation())
                 .filter(([, pres]) => pres && pres.isCutFace)
                 .map(([faceId]) => faceId);
-            this.currentNetPlan = this.netManager.generateNetPlan(model.ssot, {
+            this.currentNetPlan = this.netManager.generateNetPlan(activeSolid, {
                 rootFaceId,
-                topologyIndex: model.derived.topologyIndex,
+                topologyIndex: this.objectModelManager.getActiveTopologyIndex() || undefined,
                 faceAdjacency: model.derived.cut?.faceAdjacency,
                 vertexSnapMap: model.derived.cut?.vertexSnapMap,
                 excludeFaceIds: cutFaceIds
@@ -2671,9 +2680,9 @@ class App {
                             clearTimeout(this.netPreCameraTimeout);
                         }
                         this.netPreCameraTimeout = setTimeout(() => {
-                            const solid = this.objectModelManager.getModel()?.ssot;
-                            if (solid) {
-                                this.netManager.update(this.objectModelManager.getCutSegments(), solid, this.resolver);
+                            const netSolid = this.objectModelManager.getNetDisplaySolid();
+                            if (netSolid) {
+                                this.netManager.update(this.objectModelManager.getCutSegments(), netSolid, this.resolver);
                             }
                             this.updateNetPlaybackState({
                                 playbackMode: this.netPlaybackMode,

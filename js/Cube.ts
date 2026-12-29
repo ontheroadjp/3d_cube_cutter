@@ -134,6 +134,18 @@ export class Cube {
     return center.divideScalar(count);
   }
 
+  private getActiveSolidAndPresentation(model: ObjectModel) {
+    const solid = model.derived.cut?.solid ?? model.ssot;
+    const cutPres = model.derived.cut?.presentation;
+    return {
+      solid,
+      faces: cutPres?.faces ?? model.presentation.faces,
+      edges: cutPres?.edges ?? model.presentation.edges,
+      vertices: cutPres?.vertices ?? model.presentation.vertices,
+      display: model.presentation.display,
+    };
+  }
+
   /**
    * Main entry point for updating the 3D scene from the ObjectModel.
    * This implements the structure-first rendering pipeline.
@@ -146,9 +158,10 @@ export class Cube {
     if (modelHash === this.lastModelHash) return;
     this.lastModelHash = modelHash;
 
-    const { ssot, presentation, derived } = model;
-    this.size = Math.max(ssot.meta.size.lx, ssot.meta.size.ly, ssot.meta.size.lz);
-    this.edgeLengths = { ...ssot.meta.size };
+    const { solid } = this.getActiveSolidAndPresentation(model);
+    const { derived } = model;
+    this.size = Math.max(solid.meta.size.lx, solid.meta.size.ly, solid.meta.size.lz);
+    this.edgeLengths = { ...solid.meta.size };
 
     this.syncFaces(model);
     this.syncEdges(model);
@@ -268,20 +281,26 @@ export class Cube {
   }
 
   private computeModelHash(model: ObjectModel): string {
-      const { ssot, presentation } = model;
-      // Simple hash based on geometry structure and visibility settings
-      const faceIds = Object.keys(ssot.faces).sort().join(',');
-      const edgeIds = Object.keys(ssot.edges).sort().join(',');
-      const vertexIds = Object.keys(ssot.vertices).sort().join(',');
-      const display = presentation.display;
+      const { solid, display } = this.getActiveSolidAndPresentation(model);
+      // Include vertexSnapMap so moving virtual vertices (V:1000+) to different ratios triggers re-sync.
+      const faceIds = Object.keys(solid.faces).sort().join(',');
+      const edgeIds = Object.keys(solid.edges).sort().join(',');
+      const vertexIds = Object.keys(solid.vertices).sort().join(',');
+      const vertexSnapMap = model.derived.cut?.vertexSnapMap;
+      const snapHash = vertexSnapMap
+        ? Object.keys(vertexSnapMap)
+            .sort()
+            .map((key) => `${key}=${vertexSnapMap[key]}`)
+            .join(',')
+        : '';
       const displayHash = `${display.showVertexLabels},${display.showFaceLabels},${display.edgeLabelMode},${display.cubeTransparent}`;
-      return `${faceIds}|${edgeIds}|${vertexIds}|${ssot.meta.size.lx},${ssot.meta.size.ly},${ssot.meta.size.lz}|${displayHash}`;
+      return `${faceIds}|${edgeIds}|${vertexIds}|${snapHash}|${solid.meta.size.lx},${solid.meta.size.ly},${solid.meta.size.lz}|${displayHash}`;
   }
 
   private syncFaces(model: ObjectModel) {
-    const { ssot, presentation } = model;
-    const currentIds = new Set(Object.keys(ssot.faces));
-    const solidCenter = this.computeSolidCenter(ssot);
+    const { solid, faces: facesPres, display } = this.getActiveSolidAndPresentation(model);
+    const currentIds = new Set(Object.keys(solid.faces));
+    const solidCenter = this.computeSolidCenter(solid);
 
     // Remove old faces
     for (const [id, mesh] of this.faceMeshes) {
@@ -312,14 +331,14 @@ export class Cube {
     }
 
     // Update or add faces
-    Object.values(ssot.faces).forEach(face => {
+    Object.values(solid.faces).forEach(face => {
       let mesh = this.faceMeshes.get(face.id);
       const vertices = face.vertices.map(vId => this.resolver!.resolveSnapPoint(vId)).filter((v): v is THREE.Vector3 => v !== null);
       
       if (vertices.length < 3) return;
 
       const geometry = this.createFaceGeometry(vertices, solidCenter);
-      const facePres = presentation.faces[face.id];
+      const facePres = facesPres[face.id];
       const sourceFaceId = facePres?.sourceFaceId || null;
       const material = this.createFaceMaterial(face.id, facePres, sourceFaceId);
       const isCutFace = !!facePres?.isCutFace;
@@ -346,7 +365,7 @@ export class Cube {
       this.syncFaceLabel(
         face.id,
         vertices,
-        presentation.display.showFaceLabels,
+        display.showFaceLabels,
         isCutFace,
         mesh.visible,
         labelSourceFaceId
@@ -413,8 +432,8 @@ export class Cube {
   }
 
   private syncEdges(model: ObjectModel) {
-    const { ssot, presentation } = model;
-    const currentIds = new Set(Object.keys(ssot.edges));
+    const { solid, display } = this.getActiveSolidAndPresentation(model);
+    const currentIds = new Set(Object.keys(solid.edges));
 
     // Remove old edges
     for (const [id, line] of this.edgeLines) {
@@ -439,7 +458,7 @@ export class Cube {
     }
 
     // Update or add edges
-    Object.values(ssot.edges).forEach(edge => {
+    Object.values(solid.edges).forEach(edge => {
       const v0 = this.resolver!.resolveSnapPoint(edge.v0);
       const v1 = this.resolver!.resolveSnapPoint(edge.v1);
       if (!v0 || !v1) return;
@@ -460,13 +479,13 @@ export class Cube {
       this.syncEdgeHitbox(edge.id, v0, v1);
 
       // Label
-      this.syncEdgeLabel(edge.id, v0, v1, presentation.display.edgeLabelMode === 'visible');
+      this.syncEdgeLabel(edge.id, v0, v1, display.edgeLabelMode === 'visible');
     });
   }
 
   private syncVertices(model: ObjectModel) {
-    const { ssot, presentation } = model;
-    const currentIds = new Set(Object.keys(ssot.vertices));
+    const { solid, vertices: verticesPres, display } = this.getActiveSolidAndPresentation(model);
+    const currentIds = new Set(Object.keys(solid.vertices));
 
     // Remove old vertices
     for (const [id, hitbox] of this.vertexHitboxes) {
@@ -484,7 +503,7 @@ export class Cube {
     }
 
     // Update or add vertices
-    Object.values(ssot.vertices).forEach(vertex => {
+    Object.values(solid.vertices).forEach(vertex => {
       const pos = this.resolver!.resolveSnapPoint(vertex.id);
       if (!pos) return;
 
@@ -502,11 +521,11 @@ export class Cube {
       hitbox.position.copy(pos);
 
       // Sprite
-      const pres = presentation.vertices[vertex.id];
+      const pres = verticesPres[vertex.id];
       const isCutPoint = !!pres?.isCutPoint;
       const hasLabel = typeof pres?.label === 'string' && pres.label.length > 0;
       const label = hasLabel ? pres!.label! : (isCutPoint ? '' : vertex.id.replace('V:', ''));
-      const visible = presentation.display.showVertexLabels && (hasLabel || !isCutPoint);
+      const visible = display.showVertexLabels && (hasLabel || !isCutPoint);
       this.syncVertexLabel(vertex.id, pos, label, visible);
     });
   }

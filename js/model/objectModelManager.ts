@@ -9,12 +9,16 @@ type SelectionLike = {
   setEdgeLabelMode: (mode: DisplayState['edgeLabelMode']) => void;
 };
 import {
+  type CutInput,
+  type CutPresentation,
   type ObjectCutAdjacency,
   type ObjectCutSegment,
   type CutDerived,
   type ObjectModel,
   type ObjectNetFace,
   type ObjectNetState,
+  type SolidSSOT,
+  type TopologyIndex,
   type VertexID,
   type EdgeID,
   type FaceID,
@@ -51,10 +55,14 @@ const DEFAULT_DISPLAY: DisplayState = {
 const createDefaultCutDerived = (): CutDerived => ({
   showCutSurface: true,
   intersections: [],
+  outlineRefs: [],
   cutSegments: [],
   facePolygons: [],
   faceAdjacency: [],
-  vertexSnapMap: {}
+  vertexSnapMap: {},
+  solid: null,
+  presentation: null,
+  topologyIndex: null
 });
 
 
@@ -143,6 +151,7 @@ export class ObjectModelManager {
 
     this.model = {
       ssot: built.ssot,
+      cutInput: null,
       presentation: built.presentation,
       derived: {
         cut: createDefaultCutDerived(),
@@ -150,6 +159,7 @@ export class ObjectModelManager {
         topologyIndex: buildTopologyIndex(built.ssot)
       }
     };
+    this.resolver.setVertexSnapMap(null);
     
     // Sync cut surface visibility
     if (this.model.derived.cut) {
@@ -315,14 +325,16 @@ export class ObjectModelManager {
   clearCutIntersections() {
     this.resetCutFlags();
     if (this.model) {
-      // Re-initialize derived.cut
+      this.model.cutInput = null;
+      // Re-initialize derived.cut while keeping ssot untouched
       this.model.derived.cut = createDefaultCutDerived();
       // Restore showCutSurface setting
       if (this.model.presentation.display) {
-          this.model.derived.cut.showCutSurface = this.model.presentation.display.showCutSurface;
+        this.model.derived.cut.showCutSurface = this.model.presentation.display.showCutSurface;
       }
     }
     this.resolver.setVertexSnapMap(null);
+    this.notify({ type: "CUT_RESULT_UPDATED", payload: { intersections: [], cutSegments: [], facePolygons: [] } });
   }
 
   getCutIntersections() {
@@ -343,6 +355,55 @@ export class ObjectModelManager {
 
   getModel() {
     return this.model;
+  }
+
+  getOriginalSolid(): SolidSSOT | null {
+    return this.model?.ssot ?? null;
+  }
+
+  getActiveSolid(): SolidSSOT | null {
+    return this.model?.derived.cut?.solid ?? this.model?.ssot ?? null;
+  }
+
+  getActiveTopologyIndex(): TopologyIndex | null {
+    return this.model?.derived.cut?.topologyIndex ?? this.model?.derived.topologyIndex ?? null;
+  }
+
+  getActiveFacePresentation(): Record<FaceID, FacePresentation> {
+    return this.model?.derived.cut?.presentation?.faces ?? this.model?.presentation.faces ?? {};
+  }
+
+  /**
+   * Returns a SolidSSOT view keyed by original face IDs containing only faces that remain
+   * in the active displayed solid (surviving intact or partially cut), for 2D net rendering.
+   */
+  getNetDisplaySolid(): SolidSSOT | null {
+    const model = this.model;
+    if (!model) return null;
+    const cut = model.derived.cut;
+    if (!cut || !cut.solid || !cut.facePolygons || cut.facePolygons.length === 0) {
+      return model.ssot;
+    }
+    const faces: Record<FaceID, FaceSSOT> = {};
+    cut.facePolygons.forEach((poly) => {
+      if (poly.type !== 'original') return;
+      const sourceFaceId = poly.sourceFaceId;
+      if (sourceFaceId && model.ssot.faces[sourceFaceId]) {
+        faces[sourceFaceId] = model.ssot.faces[sourceFaceId];
+      }
+    });
+    return {
+      ...model.ssot,
+      faces,
+    };
+  }
+
+  getCutInput(): CutInput | null {
+    if (!this.model?.cutInput) return null;
+    return {
+      snapIds: this.model.cutInput.snapIds.slice(),
+      inverted: this.model.cutInput.inverted,
+    };
   }
   
   // Helpers to ensure derived objects exist
@@ -388,10 +449,19 @@ export class ObjectModelManager {
     }
   }
 
-  private updateSolidFromCutResult(): boolean {
-    if (!this.model || !this.model.derived.cut) return false;
-    const { facePolygons } = this.model.derived.cut;
-    if (!facePolygons || facePolygons.length === 0) return false;
+  private buildDerivedCutSolid(): boolean {
+    const model = this.model;
+    const cut = model?.derived.cut;
+    if (!model || !cut) return false;
+    const { facePolygons } = cut;
+    if (!facePolygons || facePolygons.length === 0) {
+      cut.solid = null;
+      cut.presentation = null;
+      cut.topologyIndex = null;
+      cut.vertexSnapMap = {};
+      this.resolver.setVertexSnapMap(null);
+      return false;
+    }
 
     const newVertices: Record<VertexID, VertexSSOT> = {};
     const newEdges: Record<EdgeID, EdgeSSOT> = {};
@@ -402,41 +472,8 @@ export class ObjectModelManager {
     const vertexSnapMap: Record<VertexID, SnapPointID> = {};
     const snapToVertexId = new Map<SnapPointID, VertexID>();
     const faceIdMap = new Map<FaceID, FaceID>();
-    const orientedSnapMap = new Map<FaceID, SnapPointID[]>();
+    const preservedSnapMap = new Map<FaceID, SnapPointID[]>();
     let nextVertexIndex = 1000;
-
-    const solidCenter = (() => {
-      const positions: THREE.Vector3[] = [];
-      Object.keys(this.model!.ssot.vertices).forEach((vertexId) => {
-        const pos = this.resolver.resolveVertex(vertexId);
-        if (pos) positions.push(pos);
-      });
-      if (positions.length === 0) return new THREE.Vector3();
-      const center = new THREE.Vector3();
-      positions.forEach((pos) => center.add(pos));
-      return center.divideScalar(positions.length);
-    })();
-
-    const orientSnapIds = (snapIds: SnapPointID[]) => {
-      if (!snapIds || snapIds.length < 3) return snapIds;
-      const positions = snapIds
-        .map(id => this.resolver.resolveSnapPoint(id))
-        .filter((p): p is THREE.Vector3 => p !== null);
-      if (positions.length < 3) return snapIds;
-      const v0 = positions[0];
-      const v1 = positions[1];
-      const v2 = positions[2];
-      const normal = new THREE.Vector3()
-        .subVectors(v1, v0)
-        .cross(new THREE.Vector3().subVectors(v2, v0))
-        .normalize();
-      const centroid = new THREE.Vector3();
-      positions.forEach((pos) => centroid.add(pos));
-      centroid.divideScalar(positions.length);
-      const outward = centroid.clone().sub(solidCenter);
-      if (normal.dot(outward) < 0) return snapIds.slice().reverse();
-      return snapIds;
-    };
 
     const toVertexId = (snapId: SnapPointID) => {
       const canonical = canonicalizeSnapPointId(snapId) || snapId;
@@ -454,17 +491,19 @@ export class ObjectModelManager {
       return `F:${raw.join('-')}`;
     };
 
+    // Preserve exact CCW polygon winding produced by CutComputation rather than re-orienting
+    // against the original solid center (which points inward for small corner pieces).
     facePolygons.forEach(poly => {
       const originalFaceId = poly.faceId;
-      const orderedSnapIds = orientSnapIds(poly.vertexIds || []);
+      const orderedSnapIds = (poly.vertexIds || []).slice();
       const vertexIds = orderedSnapIds.map(toVertexId);
       const faceId = toFaceId(vertexIds);
       if (originalFaceId) {
         faceIdMap.set(originalFaceId, faceId);
-        orientedSnapMap.set(originalFaceId, orderedSnapIds);
+        preservedSnapMap.set(originalFaceId, orderedSnapIds);
       }
       newFaces[faceId] = { id: faceId, vertices: vertexIds };
-      
+
       const presFace = createDefaultFacePresentation();
       presFace.isCutFace = poly.type === 'cut';
       presFace.isOriginalFace = poly.type === 'original';
@@ -474,7 +513,8 @@ export class ObjectModelManager {
       vertexIds.forEach((vId, i) => {
         if (!newVertices[vId]) {
           newVertices[vId] = { id: vId };
-          newPresVertices[vId] = this.model!.presentation.vertices[vId] || createDefaultVertexPresentation();
+          const origPresV = model.presentation.vertices[vId];
+          newPresVertices[vId] = origPresV ? { ...origPresV } : createDefaultVertexPresentation();
         }
         const snapId = orderedSnapIds[i];
         const parsed = snapId ? normalizeSnapPointId(parseSnapPointId(snapId)) : null;
@@ -489,86 +529,107 @@ export class ObjectModelManager {
         const v0Raw = vId.startsWith('V:') ? vId.slice(2) : vId;
         const v1Raw = nextVId.startsWith('V:') ? nextVId.slice(2) : nextVId;
         const sortedIndices = [v0Raw, v1Raw].sort((a, b) => {
-            const na = parseInt(a), nb = parseInt(b);
-            if (!isNaN(na) && !isNaN(nb)) return na - nb;
-            return a.localeCompare(b);
+          const na = parseInt(a, 10);
+          const nb = parseInt(b, 10);
+          if (!isNaN(na) && !isNaN(nb)) return na - nb;
+          return a.localeCompare(b);
         });
         const edgeId = `E:${sortedIndices[0]}-${sortedIndices[1]}`;
-        
+
         if (!newEdges[edgeId]) {
           newEdges[edgeId] = { id: edgeId, v0: `V:${sortedIndices[0]}`, v1: `V:${sortedIndices[1]}` };
-          newPresEdges[edgeId] = this.model!.presentation.edges[edgeId] || createDefaultEdgePresentation();
+          const origPresE = model.presentation.edges[edgeId];
+          newPresEdges[edgeId] = origPresE ? { ...origPresE } : createDefaultEdgePresentation();
         }
       });
     });
 
-    this.model.ssot.faces = newFaces;
-    this.model.ssot.edges = newEdges;
-    this.model.ssot.vertices = newVertices;
-    
-    this.model.presentation.faces = newPresFaces;
-    this.model.presentation.edges = newPresEdges;
-    this.model.presentation.vertices = newPresVertices;
+    const derivedSolid: SolidSSOT = {
+      id: `${model.ssot.id}:cut`,
+      vertices: newVertices,
+      edges: newEdges,
+      faces: newFaces,
+      meta: { size: { ...model.ssot.meta.size } }
+    };
 
-    if (this.model.derived.cut) {
-      this.model.derived.cut.vertexSnapMap = vertexSnapMap;
-      this.model.derived.cut.facePolygons = facePolygons.map(poly => {
-        const mappedFaceId = faceIdMap.get(poly.faceId as FaceID) || poly.faceId;
-        const orderedSnapIds = poly.faceId ? orientedSnapMap.get(poly.faceId as FaceID) : undefined;
-        return {
-          ...poly,
-          faceId: mappedFaceId,
-          vertexIds: orderedSnapIds ? orderedSnapIds.slice() : poly.vertexIds
-        };
-      });
-      this.model.derived.cut.faceAdjacency = (this.model.derived.cut.faceAdjacency || []).map(adj => ({
-        ...adj,
-        a: faceIdMap.get(adj.a as FaceID) || adj.a,
-        b: faceIdMap.get(adj.b as FaceID) || adj.b,
-      }));
-    }
+    const derivedPresentation: CutPresentation = {
+      vertices: newPresVertices,
+      edges: newPresEdges,
+      faces: newPresFaces
+    };
+
+    cut.solid = derivedSolid;
+    cut.presentation = derivedPresentation;
+    cut.topologyIndex = buildTopologyIndex(derivedSolid);
+    cut.vertexSnapMap = vertexSnapMap;
+    cut.facePolygons = facePolygons.map(poly => {
+      const mappedFaceId = faceIdMap.get(poly.faceId as FaceID) || poly.faceId;
+      const orderedSnapIds = poly.faceId ? preservedSnapMap.get(poly.faceId as FaceID) : undefined;
+      return {
+        ...poly,
+        faceId: mappedFaceId,
+        sourceFaceId: poly.type === 'original' ? (poly.sourceFaceId || poly.faceId) : undefined,
+        vertexIds: orderedSnapIds ? orderedSnapIds.slice() : poly.vertexIds
+      };
+    });
+    cut.faceAdjacency = (cut.faceAdjacency || []).map(adj => ({
+      ...adj,
+      a: faceIdMap.get(adj.a as FaceID) || adj.a,
+      b: faceIdMap.get(adj.b as FaceID) || adj.b,
+    }));
+
     this.resolver.setVertexSnapMap(vertexSnapMap);
-
-    this.rebuildTopologyIndex();
     return true;
   }
 
   syncCutState({
+    cutInput,
     intersections,
+    outlineRefs,
     cutSegments,
     facePolygons,
     faceAdjacency
   }: {
+    cutInput?: CutInput | null;
     intersections?: IntersectionPoint[];
+    outlineRefs?: IntersectionPoint[];
     cutSegments?: ObjectCutSegment[];
     facePolygons?: CutFacePolygon[];
     faceAdjacency?: ObjectCutAdjacency[];
   }) {
     if (!this.model) this.build();
-    
+
+    if (this.model && cutInput !== undefined) {
+      this.model.cutInput = cutInput
+        ? { snapIds: cutInput.snapIds.slice(), inverted: !!cutInput.inverted }
+        : null;
+    }
+
     if (intersections) {
       this.applyCutIntersections(intersections);
     } else {
       this.applyCutIntersections([]);
     }
-    
+
+    if (this.model?.derived.cut) {
+      this.model.derived.cut.outlineRefs = Array.isArray(outlineRefs)
+        ? outlineRefs.map((ref) => ({ ...ref }))
+        : [];
+    }
+
     if (cutSegments) {
       this.setCutSegments(cutSegments);
     } else {
       this.setCutSegments([]);
     }
-    
+
     if (facePolygons || faceAdjacency) {
       this.setCutFacePolygons(facePolygons || [], faceAdjacency || []);
     } else {
       this.setCutFacePolygons([], []);
     }
 
-    const updated = this.updateSolidFromCutResult();
-    if (updated) {
-      this.notify({ type: "SSOT_UPDATED", payload: this.model });
-    }
-    
+    this.buildDerivedCutSolid();
     this.notify({ type: "CUT_RESULT_UPDATED", payload: { intersections, cutSegments, facePolygons } });
   }
 

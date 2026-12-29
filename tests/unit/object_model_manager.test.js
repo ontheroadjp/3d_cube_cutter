@@ -9,6 +9,7 @@ import { Cube } from '../../js/Cube.js';
 import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
 import { UIManager } from '../../js/UIManager.js';
 import { ObjectModelManager } from '../../js/model/objectModelManager.js';
+import { computeCutState } from '../../js/cutter/CutComputation.js';
 
 describe('object model manager', () => {
   it('builds and updates display state', () => {
@@ -291,5 +292,127 @@ describe('object model manager', () => {
     });
     manager.applyCutDisplayToView({ cutter });
     expect(cutter.toggleSurface).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps ssot immutable through cut, flip, flip-back, and clear', () => {
+    const scene = new THREE.Scene();
+    const cube = new Cube(scene, 8);
+    const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
+    const manager = new ObjectModelManager({ cube, resolver, ui: null });
+    manager.build();
+
+    const originalSsot = structuredClone(manager.getModel().ssot);
+    const snapIds = ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'];
+
+    const sideA = [
+      { faceId: 'F:0-3-2-1', type: 'original', vertexIds: ['V:0', 'V:3', 'V:2', 'E:1-2@1/2', 'E:0-1@1/2'] },
+      { faceId: 'F:cut', type: 'cut', vertexIds: ['E:0-1@1/2', 'E:1-2@1/2', 'E:1-5@1/2'] }
+    ];
+    const sideB = [
+      { faceId: 'F:0-3-2-1', type: 'original', vertexIds: ['V:1', 'E:0-1@1/2', 'E:1-2@1/2'] },
+      { faceId: 'F:cut', type: 'cut', vertexIds: ['E:1-2@1/2', 'E:0-1@1/2', 'E:1-5@1/2'] }
+    ];
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: false },
+      intersections: [{ id: 'E:0-1@1/2', type: 'snap' }],
+      cutSegments: [{ startId: 'E:0-1@1/2', endId: 'E:1-2@1/2' }],
+      facePolygons: sideA,
+      faceAdjacency: []
+    });
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getModel().cutInput).toEqual({ snapIds, inverted: false });
+    const activeA = structuredClone(manager.getActiveSolid());
+    expect(Object.keys(activeA.faces)).toHaveLength(2);
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: true },
+      intersections: [{ id: 'E:0-1@1/2', type: 'snap' }],
+      cutSegments: [{ startId: 'E:1-2@1/2', endId: 'E:0-1@1/2' }],
+      facePolygons: sideB,
+      faceAdjacency: []
+    });
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getModel().cutInput).toEqual({ snapIds, inverted: true });
+    expect(manager.getActiveSolid()).not.toEqual(activeA);
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: false },
+      intersections: [{ id: 'E:0-1@1/2', type: 'snap' }],
+      cutSegments: [{ startId: 'E:0-1@1/2', endId: 'E:1-2@1/2' }],
+      facePolygons: sideA,
+      faceAdjacency: []
+    });
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getActiveSolid()).toEqual(activeA);
+
+    manager.clearCutIntersections();
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+    expect(manager.getModel().cutInput).toBeNull();
+    expect(manager.getActiveSolid()).toEqual(originalSsot);
+  });
+
+  it('derives 2D net display solid with only surviving original faces across cut, flip, and clear', () => {
+    const scene = new THREE.Scene();
+    const cube = new Cube(scene, 8);
+    const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
+    const manager = new ObjectModelManager({ cube, resolver, ui: null });
+    manager.build();
+
+    const originalSsot = structuredClone(manager.getModel().ssot);
+    const allOriginalFaceIds = Object.keys(originalSsot.faces).sort();
+    expect(Object.keys(manager.getNetDisplaySolid().faces).sort()).toEqual(allOriginalFaceIds);
+
+    // Cut along E:4-5, E:1-2@5/8, E:0-3@5/8:
+    // - Larger side (default, 4 vertices > 2 vertices): keeps 5 original faces (removes F:0-1-5-4)
+    // - Smaller side (flipped): keeps 4 original faces (removes F:4-5-6-7 and F:2-3-7-6)
+    const snapIds = ['E:4-5@1/8', 'E:1-2@5/8', 'E:0-3@5/8'];
+    const defaultCut = computeCutState(originalSsot, snapIds, resolver, { inverted: false });
+    expect(defaultCut).not.toBeNull();
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: false },
+      intersections: defaultCut.intersections,
+      outlineRefs: defaultCut.outlineRefs,
+      cutSegments: defaultCut.cutSegments,
+      facePolygons: defaultCut.facePolygons,
+      faceAdjacency: defaultCut.faceAdjacency
+    });
+    const netSolidDefault = manager.getNetDisplaySolid();
+    expect(Object.keys(netSolidDefault.faces).sort()).toEqual([
+      'F:0-3-2-1',
+      'F:0-4-7-3',
+      'F:1-2-6-5',
+      'F:2-3-7-6',
+      'F:4-5-6-7'
+    ]);
+    expect(netSolidDefault.faces['F:0-1-5-4']).toBeUndefined();
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+
+    const flippedCut = computeCutState(originalSsot, snapIds, resolver, { inverted: true });
+    expect(flippedCut).not.toBeNull();
+
+    manager.syncCutState({
+      cutInput: { snapIds, inverted: true },
+      intersections: flippedCut.intersections,
+      outlineRefs: flippedCut.outlineRefs,
+      cutSegments: flippedCut.cutSegments,
+      facePolygons: flippedCut.facePolygons,
+      faceAdjacency: flippedCut.faceAdjacency
+    });
+    const netSolidFlipped = manager.getNetDisplaySolid();
+    expect(Object.keys(netSolidFlipped.faces).sort()).toEqual([
+      'F:0-1-5-4',
+      'F:0-3-2-1',
+      'F:0-4-7-3',
+      'F:1-2-6-5'
+    ]);
+    expect(netSolidFlipped.faces['F:4-5-6-7']).toBeUndefined();
+    expect(netSolidFlipped.faces['F:2-3-7-6']).toBeUndefined();
+    expect(manager.getModel().ssot).toEqual(originalSsot);
+
+    manager.clearCutIntersections();
+    expect(Object.keys(manager.getNetDisplaySolid().faces).sort()).toEqual(allOriginalFaceIds);
+    expect(manager.getModel().ssot).toEqual(originalSsot);
   });
 });

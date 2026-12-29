@@ -62,7 +62,7 @@ describe('Geometry Validation', () => {
     expect(structResult.eulerCharacteristic).toBe(2);
   });
 
-  it.skip('should produce a manifold and oriented mesh after a midpoint cut (hexagon) - TODO: Fix SSOT topology inconsistency', () => {
+  it('should produce a manifold and oriented mesh after a midpoint cut (hexagon)', () => {
     // 6 midpoints cut (passes through midpoints of edges forming a hexagon)
     const snapIds = ['E:4-5@1/2', 'E:5-1@1/2', 'E:1-2@1/2']; 
     
@@ -71,12 +71,13 @@ describe('Geometry Validation', () => {
 
     const polygons = cutter.getResultFacePolygons();
     const structResult = GeometryValidator.validateStructure(polygons, resolver);
-    console.log('Structure Validation Result (Hexagon):', structResult.details);
     
     expect(structResult.isManifold).toBe(true);
     expect(structResult.isOriented).toBe(true);
     expect(structResult.hasDegenerateFaces).toBe(false);
+    expect(structResult.hasNonPlanarFaces).toBe(false);
     expect(structResult.eulerCharacteristic).toBe(2);
+    expect(cutter.getOutlineRefs()).toHaveLength(6);
   });
 
   it('should handle parallel cut correctly (Parallel to Face)', () => {
@@ -114,22 +115,14 @@ describe('Geometry Validation', () => {
     expect(structResult.eulerCharacteristic).toBe(2);
   });
 
-  it.skip('should handle coplanar cut (Existing Face) - TODO: Fix Coplanar handling', () => {
-    // Cut defined by 3 corners of the top face: V:0, V:1, V:5
-    // This defines the top face plane exactly.
+  it('should reject coplanar cut coinciding with an existing face', () => {
+    // Cut defined by 3 corners of the front face: V:0, V:1, V:5
+    // This plane coincides with the face and does not split the solid interior.
     const snapIds = ['V:0', 'V:1', 'V:5'];
     const success = cutter.cut(cube, snapIds, resolver);
-    
-    // Coplanar cut might return false or handle it gracefully
-    // If it returns true, the result should be valid (e.g., empty cut or same cube)
-    if (success) {
-        const polygons = cutter.getResultFacePolygons();
-        const structResult = GeometryValidator.validateStructure(polygons, resolver);
-        console.log('Structure Validation Result (Coplanar):', structResult.details);
-        
-        // Coplanar cut usually results in the same cube or empty, 
-        // but it should be a valid manifold if returned.
-        expect(structResult.isManifold).toBe(true);
-    }
+
+    expect(success).toBe(false);
+    expect(cutter.getResultFacePolygons()).toEqual([]);
+    expect(cutter.getOutlineRefs()).toEqual([]);
   });
 });
