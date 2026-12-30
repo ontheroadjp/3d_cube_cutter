@@ -117,8 +117,13 @@ export class Cutter {
     this.visualization.ensureCutOverlayGroup();
   }
 
-  getCutPlaneNormal() {
-    return this.cutPlane ? this.cutPlane.normal : null;
+  /** Returns a copy of the cut face normal that points out of the kept solid. */
+  getCutFaceNormal(): THREE.Vector3 | null {
+    if (!this.cutPlane) return null;
+    const normal = this.cutPlane.normal.clone();
+    // The plane normal follows the input points, not the kept side: when the positive side
+    // is kept, it points into the solid (#226).
+    return this.keepPositiveSide ? normal.negate() : normal;
   }
 
   setTransparency(transparent: boolean) {

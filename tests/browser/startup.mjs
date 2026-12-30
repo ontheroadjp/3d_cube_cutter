@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { checkNetFoldTransition } from './net-fold-transition.mjs';
-import { checkSelection } from './touch-selection.mjs';
+import { checkPresetCamera } from './preset-camera.mjs';
+import { checkSelection }from './touch-selection.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../../dist');
@@ -158,6 +159,7 @@ async function runStartupCheck() {
     );
     await checkSelection(browser, baseUrl);
     await checkNetFoldTransition(browser, baseUrl);
+    await checkPresetCamera(browser, baseUrl);
   } finally {
     if (browser) {
       await browser.close();

@@ -1205,7 +1205,7 @@ class App {
             this.finalizeResetScene();
             this.presetManager.applyPreset(name);
             this.executeCut();
-            const normal = this.cutter.getCutPlaneNormal();
+            const normal = this.cutter.getCutFaceNormal();
             if (normal) {
                 const distance = this.cube.size * 1.5;
                 const offset = new THREE.Vector3(0.5, 0.5, 0.5).normalize();
