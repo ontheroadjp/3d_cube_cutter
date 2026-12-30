@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CameraController } from './js/camera/CameraController.js';
 import { Cube } from './js/Cube.js';
 import { SelectionManager } from './js/SelectionManager.js';
 import { UIManager } from './js/UIManager.js';
@@ -22,11 +23,6 @@ import { createLabel, createMarker } from './js/utils.js';
 
 const NET_FACE_DURATION_SEC = 0.9;
 const NET_FACE_STAGGER_SEC = 0.8;
-const BASE_CAMERA_DISTANCE =Math.hypot(10, 8, 10);
-const CAMERA_CLEARANCE = 2;
-const BASE_CAMERA_FAR = 100;
-// The net view places the camera three solid sizes away and unfolds faces beyond the solid.
-const CAMERA_FAR_PER_SIZE = 8;
 
 const NET_SELECTION_MESSAGES = {
     selectPrompt: "基準面を選択してください。",
@@ -57,8 +53,6 @@ class App {
         snapId?: string;
         isMidpoint?: boolean;
     } | null;
-    cameraTargetPosition: THREE.Vector3 | null;
-    isCameraAnimating: boolean;
     currentLabelMap: Record<string, string> | null;
     userPresets: UserPresetState[];
     editingUserPresetId: string | null;
@@ -84,6 +78,7 @@ class App {
     learningStepRunning: boolean;
 
     scene: THREE.Scene;
+    cameraController: CameraController;
     camera: THREE.OrthographicCamera;
     renderer: THREE.WebGLRenderer;
     controls: OrbitControls;
@@ -92,7 +87,6 @@ class App {
     debugNetLogDone: boolean;
     debugInitLogDone: boolean;
     debugEnabledLast: boolean;
-    raycaster: THREE.Raycaster;
     midPointHighlightMaterial: THREE.MeshBasicMaterial;
     highlightMarker: THREE.Mesh;
 
@@ -107,10 +101,6 @@ class App {
     objectModelManager: ObjectModelManager;
     currentMode: string;
     panelOpen: boolean;
-    defaultCameraPosition: THREE.Vector3;
-    defaultCameraTarget: THREE.Vector3;
-    defaultCameraZoom: number;
-    netBoundsPadding: number;
     netAnimationPlayer: AnimationPlayer;
     netAnimationDirection: 'open' | 'close';
     netPlaybackMode: 'auto' | 'step';
@@ -135,19 +125,6 @@ class App {
     netPreCameraTimeout: ReturnType<typeof setTimeout> | null;
     netCameraFrontDir: THREE.Vector3;
     netCameraRightDir: THREE.Vector3;
-    netPreCameraActive: boolean;
-    netPreCameraStartAt: number;
-    netPreCameraDurationMs: number;
-    netPreCameraStartPos: THREE.Vector3;
-    netPreCameraStartTarget: THREE.Vector3;
-    netPreCameraStartUp: THREE.Vector3;
-    netPreCameraEndPos: THREE.Vector3;
-    netPreCameraEndTarget: THREE.Vector3;
-    netPreCameraEndUp: THREE.Vector3;
-    netPreCameraTempUp: THREE.Vector3;
-    netPreCameraOnComplete: (() => void) | null;
-    netPreCameraStartZoom: number;
-    netPreCameraEndZoom: number;
     netAfterFoldAction: (() => void) | null;
     layoutPanelOffset: number;
     layoutTargetPanelOffset: number;
@@ -163,25 +140,12 @@ class App {
         this.uiMode = 'rotate';
         this.currentNetPlan = null;
         this.snappedPointInfo = null;
-        this.cameraTargetPosition = null;
-        this.isCameraAnimating = false;
         this.currentLabelMap = null;
         this.userPresets = [];
         this.editingUserPresetId = null;
         this.userPresetStorage = this.createUserPresetStorage();
         this.currentMode = 'free';
         this.panelOpen = false;
-        const yawRight = THREE.MathUtils.degToRad(15);
-        const pitchUp = THREE.MathUtils.degToRad(10);
-        const baseDir = new THREE.Vector3(
-            Math.tan(yawRight),
-            Math.tan(pitchUp),
-            1
-        ).normalize();
-        this.defaultCameraPosition = baseDir.multiplyScalar(BASE_CAMERA_DISTANCE);
-        this.defaultCameraTarget = new THREE.Vector3(0, 0, 0);
-        this.defaultCameraZoom = 1;
-        this.netBoundsPadding = 0.75;
         this.netFaceProgress = new Map();
         this.netCameraStarts = new Map();
         this.netCameraEnds = new Map();
@@ -208,19 +172,6 @@ class App {
         this.netPreCameraTimeout = null;
         this.netCameraFrontDir = new THREE.Vector3();
         this.netCameraRightDir = new THREE.Vector3();
-        this.netPreCameraActive = false;
-        this.netPreCameraStartAt = 0;
-        this.netPreCameraDurationMs = 0;
-        this.netPreCameraStartPos = new THREE.Vector3();
-        this.netPreCameraStartTarget = new THREE.Vector3();
-        this.netPreCameraStartUp = new THREE.Vector3(0, 1, 0);
-        this.netPreCameraEndPos = new THREE.Vector3();
-        this.netPreCameraEndTarget = new THREE.Vector3();
-        this.netPreCameraEndUp = new THREE.Vector3(0, 1, 0);
-        this.netPreCameraTempUp = new THREE.Vector3();
-        this.netPreCameraOnComplete = null;
-        this.netPreCameraStartZoom = 1;
-        this.netPreCameraEndZoom = 1;
         this.netAfterFoldAction = null;
         this.layoutPanelOffset = 0;
         this.layoutTargetPanelOffset = 0;
@@ -247,25 +198,13 @@ class App {
         this.scene.background = new THREE.Color(0xf8f8f8);
 
         const size = 8;
-        const aspect = window.innerWidth / window.innerHeight;
-        this.camera = new THREE.OrthographicCamera(-size * aspect, size * aspect, size, -size, 0.1, BASE_CAMERA_FAR);
-        this.camera.position.copy(this.defaultCameraPosition);
-        this.camera.lookAt(0, 0, 0);
-        this.camera.zoom = this.defaultCameraZoom;
-        this.camera.updateProjectionMatrix();
-
         this.renderer = new THREE.WebGLRenderer({ antialias: true });
         document.body.appendChild(this.renderer.domElement);
 
-        /** @type {any} */
-        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-        this.controls.enableDamping = true;
-        this.controls.target.set(0, 0, 0);
-        this.controls.enableRotate = this.uiMode === 'rotate';
-        this.controls.enableZoom = true;
-        this.controls.update();
-
-        this.raycaster = new THREE.Raycaster();
+        this.cameraController = new CameraController(this.renderer.domElement);
+        this.cameraController.onMoveEnd = () => this.updateNetPlaybackState();
+        this.camera = this.cameraController.camera;
+        this.controls = this.cameraController.controls;
 
         // --- Lights and Helpers ---
         this.scene.add(new THREE.AmbientLight(0xffffff, 0.7));
@@ -315,7 +254,7 @@ class App {
             getSelectedSnapIds: () => this.selection.getSelectedSnapIds(),
             projectSnapPointToClient: id => {
                 const point = this.resolver.resolveSnapPoint(id);
-                return point ? this.projectClient(point, this.renderer.domElement.getBoundingClientRect()) : null;
+                return point ? this.cameraController.projectToClient(point) : null;
             },
             getDisplayState: () => this.ui.getDisplayState(),
             setDisplayState: (display) => this.applyDisplayState(display),
@@ -458,7 +397,6 @@ class App {
         window.addEventListener('pointercancel', pointer('cancel'), true);
         window.addEventListener('blur', () => { gesture = emptyTap; });
         window.addEventListener('resize', this.handleResize.bind(this));
-        this.controls.addEventListener('start', () => { this.isCameraAnimating = false; });
     }
 
     // --- Core Logic Methods ---
@@ -489,10 +427,6 @@ class App {
             this.netFaceProgress.clear();
             this.cube.applyNetPlan(this.currentNetPlan, 0, this.netFaceProgress);
         }
-        if (this.objectModelManager.getNetState().state !== 'closed') {
-            this.closeNetState();
-            this.cube.setVisible(true);
-        }
         this.objectModelManager.setNetVisible(false);
         this.netManager.hide();
         globalThis.__setNetVisible?.(false);
@@ -510,13 +444,7 @@ class App {
         this.snappedPointInfo = null;
         this.highlightMarker.visible = false;
         this.ui.setExplanation('');
-        this.startNetPreCameraMove({
-            endPos: this.defaultCameraPosition.clone(),
-            endTarget: this.defaultCameraTarget.clone(),
-            endUp: new THREE.Vector3(0, 1, 0),
-            endZoom: this.defaultCameraZoom,
-            onComplete: () => {}
-        });
+        this.cameraController.moveHome();
     }
 
     resetScene() {
@@ -554,8 +482,7 @@ class App {
     }
 
     cancelNetPreCamera() {
-        this.netPreCameraActive = false;
-        this.netPreCameraOnComplete = null;
+        this.cameraController.cancelMove();
         if (this.netPreCameraTimeout) {
             clearTimeout(this.netPreCameraTimeout);
             this.netPreCameraTimeout = null;
@@ -739,7 +666,7 @@ class App {
         const { lx, ly, lz } = size;
         this.whenNetFolded(() => {
             const labels = labelMap === undefined ? this.currentLabelMap : labelMap;
-            this.fitCameraDepth({ lx, ly, lz });
+            this.cameraController.fitDepth({ lx, ly, lz });
             // Reset first: it re-syncs the old model, which would overwrite the new cube size.
             this.finalizeResetScene();
             this.cube.createCube([lx, ly, lz]);
@@ -751,14 +678,6 @@ class App {
             this.handleResize();
             onApplied?.();
         });
-    }
-
-    // Keeps the solid, and its unfolded net, between the near and far planes.
-    fitCameraDepth({ lx, ly, lz }: CubeSize) {
-        const distance = Math.max(BASE_CAMERA_DISTANCE, Math.hypot(lx, ly, lz) / 2 + CAMERA_CLEARANCE);
-        this.defaultCameraPosition.setLength(distance);
-        this.camera.far = Math.max(BASE_CAMERA_FAR, Math.max(lx, ly, lz) * CAMERA_FAR_PER_SIZE);
-        this.camera.updateProjectionMatrix();
     }
 
     applyUserPresetState(state: UserPresetState) {
@@ -778,13 +697,7 @@ class App {
     }
 
     // --- Event Handlers ---
-    projectClient(point: THREE.Vector3, rect: DOMRect) {
-        const { x, y, z } = point.clone().project(this.camera);
-        return { x: rect.left + (1 + x) * rect.width / 2, y: rect.top + (1 - y) * rect.height / 2, z };
-    }
-
     touchHit(e: PointerEvent) {
-        const rect = this.renderer.domElement.getBoundingClientRect();
         const targets: { object: THREE.Mesh; start: THREE.Vector3; end?: THREE.Vector3 }[] = [];
         for (const object of this.cube.vertexMeshes) {
             const start = this.resolver.resolveVertex(object.userData.vertexId);
@@ -795,7 +708,7 @@ class App {
             if (edge) targets.push({ object, start: edge.start, end: edge.end });
         }
         const hit = pickTouch({ x: e.clientX, y: e.clientY }, targets.map(({ start, end }) => ({
-            start: this.projectClient(start, rect), end: end && this.projectClient(end, rect)
+            start: this.cameraController.projectToClient(start), end: end && this.cameraController.projectToClient(end)
         })));
         if (!hit) return null;
         const { object, start, end } = targets[hit.index];
@@ -848,18 +761,12 @@ class App {
             this.handleNetSelectionMove(e);
             return;
         }
-        const rect = this.renderer.domElement.getBoundingClientRect();
-        const mouse = new THREE.Vector2(
-            ((e.clientX - rect.left) / rect.width) * 2 - 1,
-            -((e.clientY - rect.top) / rect.height) * 2 + 1
-        );
-        this.raycaster.setFromCamera(mouse, this.camera);
         this.selection.clearPreview();
 
         const cutMarkers = (this.cutter.vertexMarkers || [])
             .filter(m => m.visible && m.userData && m.userData.type === 'cutPoint');
         if (cutMarkers.length) {
-            const cutHits = this.raycaster.intersectObjects(cutMarkers);
+            const cutHits = this.cameraController.intersect(e, cutMarkers);
             if (cutHits.length > 0) {
                 const marker = cutHits[0].object;
                 const edgeId = marker.userData ? marker.userData.edgeId : null;
@@ -880,7 +787,7 @@ class App {
             return;
         }
 
-        const intersects = this.raycaster.intersectObjects([...this.cube.vertexMeshes, ...this.cube.edgeMeshes]);
+        const intersects = this.cameraController.intersect(e, [...this.cube.vertexMeshes, ...this.cube.edgeMeshes]);
         const hit = intersects[0];
         const snap = hit && !this.selection.isObjectSelected(hit.object) ? this.resolveHit(hit) : null;
         this.snappedPointInfo = snap;
@@ -975,10 +882,7 @@ class App {
         } else if (this.netSelectionActive) {
             this.cancelNetBaseSelection();
         }
-        if (this.controls) {
-            this.controls.enableRotate = mode !== 'cut';
-            this.controls.enableZoom = true;
-        }
+        this.cameraController.setRotateEnabled(mode !== 'cut');
     }
 
     startNetSelection() {
@@ -990,7 +894,7 @@ class App {
     startNetUnfoldFromUi() {
         if (this.netPlaybackMode !== 'auto') return;
         if (!this.objectModelManager.getNetVisible()) return;
-        if (this.netAnimationPlayer.isPlaying() || this.netPreCameraActive) return;
+        if (this.netAnimationPlayer.isPlaying() || this.cameraController.isMoving()) return;
         this.startNetUnfold();
     }
 
@@ -1026,12 +930,7 @@ class App {
             this.presetManager.applyPreset(name);
             this.executeCut();
             const normal = this.cutter.getCutFaceNormal();
-            if (normal) {
-                const distance = this.cube.size * 1.5;
-                const offset = new THREE.Vector3(0.5, 0.5, 0.5).normalize();
-                this.cameraTargetPosition = normal.clone().multiplyScalar(distance).add(offset.multiplyScalar(distance * 0.3));
-                this.isCameraAnimating = true;
-            }
+            if (normal) this.cameraController.focusOnFace(normal, this.cube.size);
             const display = this.objectModelManager.getDisplayState();
             this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
             this.cutter.setTransparency(display.cubeTransparent);
@@ -1446,7 +1345,7 @@ class App {
             mode,
             stepIndex,
             stepCount: this.getNetStepCount(),
-            isPlaying: this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.netPreCameraActive
+            isPlaying: this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()
         };
     }
 
@@ -1499,7 +1398,7 @@ class App {
 
     setNetPlaybackMode(mode: 'auto' | 'step') {
         if (this.netPlaybackMode === mode) return;
-        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.netPreCameraActive) return;
+        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()) return;
         const nextStepIndex = mode === 'auto' ? 0 : this.netStepIndex;
         const shouldApply = mode === 'auto' && this.netStepIndex > 0;
         this.updateNetPlaybackState({
@@ -1564,7 +1463,7 @@ class App {
     stepNetForward() {
         if (this.netPlaybackMode !== 'step') return;
         if (!this.currentNetPlan) return;
-        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.netPreCameraActive) return;
+        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()) return;
         const faces = this.getNetStepFaces();
         const stepCount = faces.length;
         if (this.netStepIndex >= stepCount) return;
@@ -1576,7 +1475,7 @@ class App {
     stepNetBackward() {
         if (this.netPlaybackMode !== 'step') return;
         if (!this.currentNetPlan) return;
-        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.netPreCameraActive) return;
+        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()) return;
         const faces = this.getNetStepFaces();
         if (this.netStepIndex <= 0) return;
         const faceId = faces[this.netStepIndex - 1];
@@ -1604,13 +1503,6 @@ class App {
         this.objectModelManager.syncNetState({ animation: partial });
     }
 
-    closeNetState() {
-        this.setNetAnimationState({ state: 'closed', progress: 0 });
-        this.resetNetStepState();
-        this.camera.zoom = this.defaultCameraZoom;
-        this.camera.updateProjectionMatrix();
-    }
-
     resetNetStepState() {
         this.netStepIndex = 0;
         this.netStepAnimating = false;
@@ -1625,8 +1517,7 @@ class App {
 
     startNetUnfold() {
         if (this.netAnimationPlayer.isPlaying()) return;
-        this.isCameraAnimating = false;
-        this.cameraTargetPosition = null;
+        this.cameraController.stopFocus();
         
         this.cube.setVisible(true); 
         this.cutter.setVisible(false);
@@ -1648,8 +1539,7 @@ class App {
 
     startNetFold() {
         if (this.netAnimationPlayer.isPlaying()) return;
-        this.isCameraAnimating = false;
-        this.cameraTargetPosition = null;
+        this.cameraController.stopFocus();
         if (!this.currentNetPlan) return;
         this.resetNetAnimationCaches();
         this.netAnimationDirection = 'close';
@@ -1666,24 +1556,7 @@ class App {
             this.cube.setFaceOutlineVisible(false);
             if (this.runNetAfterFoldAction()) return;
             this.restoreCutVisibility();
-            const endPos = this.camera.position.clone();
-            const endTarget = this.controls.target.clone();
-            const endUp = this.camera.up.clone();
-            this.startNetPreCameraMove({
-                endPos,
-                endTarget,
-                endUp,
-                endZoom: this.defaultCameraZoom,
-                onComplete: () => {
-                    this.startNetPreCameraMove({
-                        endPos: this.defaultCameraPosition.clone(),
-                        endTarget: this.defaultCameraTarget.clone(),
-                        endUp: new THREE.Vector3(0, 1, 0),
-                        endZoom: this.camera.zoom,
-                        onComplete: () => {}
-                    });
-                }
-            });
+            this.cameraController.moveHomeAfterZoom();
             this.updateNetPlaybackState();
         });
     }
@@ -1722,64 +1595,6 @@ class App {
             mesh.quaternion.copy(quaternion);
         });
         return bounds;
-    }
-
-    computeZoomForBounds(
-        bounds: THREE.Box3,
-        cameraPosition: THREE.Vector3,
-        cameraTarget: THREE.Vector3,
-        cameraUp: THREE.Vector3
-    ) {
-        const originalPosition = this.camera.position.clone();
-        const originalTarget = this.controls.target.clone();
-        const originalUp = this.camera.up.clone();
-        const originalZoom = this.camera.zoom;
-        this.camera.position.copy(cameraPosition);
-        this.controls.target.copy(cameraTarget);
-        this.camera.up.copy(cameraUp);
-        this.camera.lookAt(this.controls.target);
-        this.camera.updateMatrixWorld(true);
-        this.camera.updateProjectionMatrix();
-        const corners = [
-            new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
-            new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.max.z),
-            new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
-            new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
-            new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.min.z),
-            new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.max.z),
-            new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
-            new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.max.z)
-        ];
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        let maxY = -Infinity;
-        const viewMatrix = this.camera.matrixWorldInverse;
-        corners.forEach((corner) => {
-            corner.applyMatrix4(viewMatrix);
-            minX = Math.min(minX, corner.x);
-            maxX = Math.max(maxX, corner.x);
-            minY = Math.min(minY, corner.y);
-            maxY = Math.max(maxY, corner.y);
-        });
-        const width = maxX - minX;
-        const height = maxY - minY;
-        const viewWidth = this.camera.right - this.camera.left;
-        const viewHeight = this.camera.top - this.camera.bottom;
-        const padding = this.netBoundsPadding;
-        let targetZoom = this.defaultCameraZoom;
-        if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
-            targetZoom = Math.min(viewWidth / width, viewHeight / height) * padding;
-            targetZoom = Math.max(0.3, Math.min(2.5, targetZoom));
-        }
-        this.camera.position.copy(originalPosition);
-        this.controls.target.copy(originalTarget);
-        this.camera.up.copy(originalUp);
-        this.camera.zoom = originalZoom;
-        this.camera.lookAt(this.controls.target);
-        this.camera.updateMatrixWorld(true);
-        this.camera.updateProjectionMatrix();
-        return targetZoom;
     }
 
     handleFlipCutClick() {
@@ -2018,33 +1833,6 @@ class App {
         this.showNetSelectionMessage('selectPrompt');
     }
 
-    startNetPreCameraMove({
-        endPos,
-        endTarget,
-        endUp,
-        endZoom,
-        onComplete
-    }: {
-        endPos: THREE.Vector3;
-        endTarget: THREE.Vector3;
-        endUp: THREE.Vector3;
-        endZoom?: number;
-        onComplete: () => void;
-    }) {
-        this.netPreCameraActive = true;
-        this.netPreCameraStartAt = performance.now();
-        this.netPreCameraDurationMs = 650;
-        this.netPreCameraStartPos.copy(this.camera.position);
-        this.netPreCameraStartTarget.copy(this.controls.target);
-        this.netPreCameraStartUp.copy(this.camera.up);
-        this.netPreCameraStartZoom = this.camera.zoom;
-        this.netPreCameraEndPos.copy(endPos);
-        this.netPreCameraEndTarget.copy(endTarget);
-        this.netPreCameraEndUp.copy(endUp);
-        this.netPreCameraEndZoom = typeof endZoom === 'number' ? endZoom : this.camera.zoom;
-        this.netPreCameraOnComplete = onComplete;
-    }
-
     cancelNetBaseSelection() {
         this.netSelectionActive = false;
         this.netRootFaceId = null;
@@ -2057,14 +1845,8 @@ class App {
     }
 
     pickNetFaceIdFromEvent(e: MouseEvent): string | null {
-        const rect = this.renderer.domElement.getBoundingClientRect();
-        const mouse = new THREE.Vector2(
-            ((e.clientX - rect.left) / rect.width) * 2 - 1,
-            -((e.clientY - rect.top) / rect.height) * 2 + 1
-        );
-        this.raycaster.setFromCamera(mouse, this.camera);
         const faces = Array.from(this.cube.faceMeshes.values());
-        const intersects = this.raycaster.intersectObjects(faces);
+        const intersects = this.cameraController.intersect(e, faces);
         if (intersects.length === 0) return null;
         const candidates = intersects.filter(entry => !(entry.object.userData && entry.object.userData.isCutFace));
         if (candidates.length === 0) return null;
@@ -2132,7 +1914,7 @@ class App {
         const faceInfo = this.resolver.resolveFace(rootFaceId);
         const faceCenter = this.resolver.resolveFaceCenter(rootFaceId);
         const solidCenter = this.getSolidCenter();
-        let targetCameraPos = this.defaultCameraPosition.clone();
+        let targetCameraPos = this.cameraController.getHomePosition();
         let targetCameraUp = new THREE.Vector3(0, 1, 0);
         if (faceInfo && faceCenter) {
             const ref = this.getReferenceNetFrame();
@@ -2158,7 +1940,7 @@ class App {
                     targetBasisU: ref.basisU
                 });
                 const inverse = rotation.clone().invert();
-                const offset = this.defaultCameraPosition.clone().sub(solidCenter).applyQuaternion(inverse);
+                const offset = this.cameraController.getHomePosition().sub(solidCenter).applyQuaternion(inverse);
                 targetCameraPos = solidCenter.clone().add(offset);
                 targetCameraUp = new THREE.Vector3(0, 1, 0).applyQuaternion(inverse);
                 this.updateNetCameraFrameFromView(faceCenter, sourceNormal, targetCameraPos);
@@ -2180,23 +1962,16 @@ class App {
         }
         const openBounds = this.computeNetBoundsForProgress(openProgress, 0);
         const targetZoom = openBounds
-            ? this.computeZoomForBounds(openBounds, targetCameraPos, pose.center.clone(), targetCameraUp)
+            ? this.cameraController.zoomForBounds(openBounds, { position: targetCameraPos, target: pose.center, up: targetCameraUp })
             : this.camera.zoom;
-        const targetPos = targetCameraPos.clone();
-        const targetCenter = pose.center.clone();
-        const targetUp = targetCameraUp.clone();
-        const currentZoom = this.camera.zoom;
-        this.startNetPreCameraMove({
-            endPos: targetPos.clone(),
-            endTarget: targetCenter.clone(),
-            endUp: targetUp.clone(),
-            endZoom: currentZoom,
+        const view = { position: targetCameraPos, target: pose.center.clone(), up: targetCameraUp };
+        this.cameraController.moveTo({
+            ...view,
+            zoom: this.camera.zoom,
             onComplete: () => {
-                this.startNetPreCameraMove({
-                    endPos: targetPos.clone(),
-                    endTarget: targetCenter.clone(),
-                    endUp: targetUp.clone(),
-                    endZoom: targetZoom,
+                this.cameraController.moveTo({
+                    ...view,
+                    zoom: targetZoom,
                     onComplete: () => {
                         if (this.netPreCameraTimeout) {
                             clearTimeout(this.netPreCameraTimeout);
@@ -2222,7 +1997,7 @@ class App {
     }
 
     handleNetSelectionClick(e: MouseEvent) {
-        if (this.netAnimationPlayer.isPlaying() || this.netPreCameraActive) return;
+        if (this.netAnimationPlayer.isPlaying() || this.cameraController.isMoving()) return;
         const faceId = this.pickNetFaceIdFromEvent(e);
         if (!faceId) return;
         this.openNetWithRoot(faceId);
@@ -2271,17 +2046,11 @@ class App {
         this.netManager.hide();
         this.cube.setFaceOutlineVisible(false);
         this.resetNetStepState();
-        this.startNetPreCameraMove({
-            endPos: this.defaultCameraPosition.clone(),
-            endTarget: this.defaultCameraTarget.clone(),
-            endUp: new THREE.Vector3(0, 1, 0),
-            endZoom: this.defaultCameraZoom,
-            onComplete: () => {}
-        });
+        this.cameraController.moveHome();
     }
 
     startNetFoldWithPreCamera() {
-        if (this.netAnimationPlayer.isPlaying() || this.netPreCameraActive) return;
+        if (this.netAnimationPlayer.isPlaying() || this.cameraController.isMoving()) return;
         const rootFaceId = this.netRootFaceId || this.netSelectedFaceId;
         if (!rootFaceId) {
             this.startNetFold();
@@ -2291,7 +2060,7 @@ class App {
         const faceInfo = this.resolver.resolveFace(rootFaceId);
         const faceCenter = this.resolver.resolveFaceCenter(rootFaceId);
         const solidCenter = this.getSolidCenter();
-        let targetCameraPos = this.defaultCameraPosition.clone();
+        let targetCameraPos = this.cameraController.getHomePosition();
         let targetCameraUp = new THREE.Vector3(0, 1, 0);
         if (faceInfo && faceCenter) {
             const ref = this.getReferenceNetFrame();
@@ -2317,7 +2086,7 @@ class App {
                     targetBasisU: ref.basisU
                 });
                 const inverse = rotation.clone().invert();
-                const offset = this.defaultCameraPosition.clone().sub(solidCenter).applyQuaternion(inverse);
+                const offset = this.cameraController.getHomePosition().sub(solidCenter).applyQuaternion(inverse);
                 targetCameraPos = solidCenter.clone().add(offset);
                 targetCameraUp = new THREE.Vector3(0, 1, 0).applyQuaternion(inverse);
                 this.updateNetCameraFrameFromView(faceCenter, sourceNormal, targetCameraPos);
@@ -2328,11 +2097,11 @@ class App {
             this.startNetFold();
             return;
         }
-        this.startNetPreCameraMove({
-            endPos: targetCameraPos.clone(),
-            endTarget: pose.center.clone(),
-            endUp: targetCameraUp.clone(),
-            endZoom: this.camera.zoom,
+        this.cameraController.moveTo({
+            position: targetCameraPos,
+            target: pose.center,
+            up: targetCameraUp,
+            zoom: this.camera.zoom,
             onComplete: () => {
                 this.startNetFold();
             }
@@ -2426,34 +2195,7 @@ class App {
         // A full fold requested between steps reports no change of its own, so the step controls
         // would stay enabled while it plays.
         if (this.objectModelManager.getNetState().state !== 'closed') this.updateNetStepUi();
-        if (this.netPreCameraActive) {
-            const elapsed = performance.now() - this.netPreCameraStartAt;
-            const t = Math.max(0, Math.min(1, elapsed / this.netPreCameraDurationMs));
-            this.camera.position.lerpVectors(this.netPreCameraStartPos, this.netPreCameraEndPos, t);
-            this.controls.target.lerpVectors(this.netPreCameraStartTarget, this.netPreCameraEndTarget, t);
-            this.netPreCameraTempUp.copy(this.netPreCameraStartUp)
-                .lerp(this.netPreCameraEndUp, t)
-                .normalize();
-            this.camera.up.copy(this.netPreCameraTempUp);
-            this.camera.zoom = this.netPreCameraStartZoom + (this.netPreCameraEndZoom - this.netPreCameraStartZoom) * t;
-            this.camera.lookAt(this.controls.target);
-            this.camera.updateProjectionMatrix();
-            if (t >= 1) {
-                this.netPreCameraActive = false;
-                const onComplete = this.netPreCameraOnComplete;
-                this.netPreCameraOnComplete = null;
-                this.updateNetPlaybackState();
-                if (onComplete) onComplete();
-            }
-        }
-        if (this.isCameraAnimating && this.cameraTargetPosition) {
-            this.camera.position.lerp(this.cameraTargetPosition, 0.05);
-            if (this.camera.position.distanceTo(this.cameraTargetPosition) < 0.1) {
-                this.isCameraAnimating = false;
-                this.camera.position.copy(this.cameraTargetPosition);
-            }
-        }
-        this.controls.update();
+        this.cameraController.update();
         this.renderer.render(this.scene, this.camera);
     }
 }
