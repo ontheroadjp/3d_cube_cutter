@@ -571,12 +571,7 @@ class App {
         this.netRootFaceId = null;
         this.clearNetFaceHighlights();
         this.resetNetStepState();
-        this.netPreCameraActive = false;
-        this.netPreCameraOnComplete = null;
-        if (this.netPreCameraTimeout) {
-            clearTimeout(this.netPreCameraTimeout);
-            this.netPreCameraTimeout = null;
-        }
+        this.cancelNetPreCamera();
         this.cube.setFaceOutlineVisible(false);
         if (this.netAnimationPlayer.isPlaying()) {
             this.netAnimationPlayer.stop();
@@ -600,6 +595,7 @@ class App {
         this.cutter.reset();
         this.objectModelManager.clearCutIntersections();
         this.objectModelManager.syncFromCube();
+        this.restoreCutVisibility();
         const netSolid = this.objectModelManager.getNetDisplaySolid();
         if (netSolid) {
             this.netManager.update([], netSolid, this.resolver);
@@ -618,16 +614,52 @@ class App {
     }
 
     resetScene() {
-        if (this.objectModelManager.getNetVisible() || this.netAnimationPlayer.isPlaying()) {
-            if (!this.currentNetPlan) {
-                this.finalizeResetScene();
-                return;
+        this.whenNetFolded(() => this.finalizeResetScene());
+    }
+
+    /**
+     * Runs the action once the net is closed, or now when no fold can precede it.
+     * A later call replaces a waiting action, so an action must contain its own reset:
+     * work done outside it would be cleared when the fold completes (#228).
+     */
+    whenNetFolded(action: () => void) {
+        this.netAfterFoldAction = action;
+        const playing = this.netAnimationPlayer.isPlaying();
+        // Only a full fold runs the waiting action; unfolding, single steps and the legacy animation do not.
+        if (this.useAnimationSpecNet && this.currentNetPlan) {
+            if (playing && this.netAnimationDirection === 'close' && !this.netStepAnimating) return;
+            if (!playing && this.objectModelManager.getNetVisible()) {
+                // A pending camera move could otherwise start another fold or unfold step.
+                this.cancelNetPreCamera();
+                this.startNetFold();
+                if (this.netAnimationPlayer.isPlaying()) return;
             }
-            this.netAfterFoldAction = () => this.finalizeResetScene();
-            this.startNetFold();
-            return;
         }
-        this.finalizeResetScene();
+        this.runNetAfterFoldAction();
+    }
+
+    /** Takes the waiting action before running it, so it can never run twice. */
+    runNetAfterFoldAction(): boolean {
+        const action = this.netAfterFoldAction;
+        this.netAfterFoldAction = null;
+        if (!action) return false;
+        action();
+        return true;
+    }
+
+    cancelNetPreCamera() {
+        this.netPreCameraActive = false;
+        this.netPreCameraOnComplete = null;
+        if (this.netPreCameraTimeout) {
+            clearTimeout(this.netPreCameraTimeout);
+            this.netPreCameraTimeout = null;
+        }
+    }
+
+    // Unfolding hides the cut, and the cutter keeps that state for later cuts.
+    restoreCutVisibility() {
+        this.cutter.setVisible(true);
+        this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
     }
 
     clearLearningLines() {
@@ -786,25 +818,33 @@ class App {
     }
 
     /**
-     * Recreates the solid. Returns false and keeps the current scene when the size is invalid.
+     * Recreates the solid once the net is closed, then calls onApplied.
+     * An invalid size keeps the current scene and any change that is still waiting.
+     * Omit labelMap to keep the vertex names in use when the solid is recreated.
      */
-    applyCubeConfiguration(size: unknown, labelMap: Record<string, string> | null): boolean {
+    applyCubeConfiguration(size: unknown, { labelMap, onApplied }: {
+        labelMap?: Record<string, string> | null;
+        onApplied?: () => void;
+    } = {}) {
         if (!isValidCubeSize(size)) {
             this.ui.showMessage('辺の長さには0より大きい数を入力してください。', 'warning');
-            return false;
+            return;
         }
         const { lx, ly, lz } = size;
-        this.fitCameraDepth({ lx, ly, lz });
-        // Reset first: it re-syncs the old model, which would overwrite the new cube size.
-        this.resetScene();
-        this.cube.createCube([lx, ly, lz]);
-        this.resolver.setSize(this.cube.getSize());
-        this.currentLabelMap = labelMap;
-        this.cube.setVertexLabelMap(labelMap);
-        this.resolver.setLabelMap(labelMap);
-        this.objectModelManager.syncFromCube();
-        this.handleResize();
-        return true;
+        this.whenNetFolded(() => {
+            const labels = labelMap === undefined ? this.currentLabelMap : labelMap;
+            this.fitCameraDepth({ lx, ly, lz });
+            // Reset first: it re-syncs the old model, which would overwrite the new cube size.
+            this.finalizeResetScene();
+            this.cube.createCube([lx, ly, lz]);
+            this.resolver.setSize(this.cube.getSize());
+            this.currentLabelMap = labels;
+            this.cube.setVertexLabelMap(labels);
+            this.resolver.setLabelMap(labels);
+            this.objectModelManager.syncFromCube();
+            this.handleResize();
+            onApplied?.();
+        });
     }
 
     // Keeps the solid, and its unfolded net, between the near and far planes.
@@ -815,24 +855,22 @@ class App {
         this.camera.updateProjectionMatrix();
     }
 
-    applyUserPresetState(state: UserPresetState): boolean {
-        if (!state) return false;
-        const applied = this.applyCubeConfiguration(
-            state.cube?.size ?? this.cube.getSize(),
-            state.cube?.labelMap || null
-        );
-        if (!applied) return false;
+    applyUserPresetState(state: UserPresetState) {
+        this.applyCubeConfiguration(state.cube?.size ?? this.cube.getSize(), {
+            labelMap: state.cube?.labelMap || null,
+            onApplied: () => {
+                this.applyDisplayState(state.display || {});
+                if (typeof (globalThis as any).__setDisplayState === 'function') {
+                    (globalThis as any).__setDisplayState(this.ui.getDisplayState());
+                }
 
-        this.applyDisplayState(state.display || {});
-        if (typeof (globalThis as any).__setDisplayState === 'function') {
-            (globalThis as any).__setDisplayState(this.ui.getDisplayState());
-        }
-
-        const snapIds = state.cut && Array.isArray(state.cut.snapPoints) ? state.cut.snapPoints : [];
-        const inverted = state.cut ? !!state.cut.inverted : false;
-        const success = this.cutService.restorePresetCut({ snapIds, inverted });
-        this.isCutExecuted = !!success;
-        return true;
+                const snapIds = state.cut && Array.isArray(state.cut.snapPoints) ? state.cut.snapPoints : [];
+                const inverted = state.cut ? !!state.cut.inverted : false;
+                const success = this.cutService.restorePresetCut({ snapIds, inverted });
+                this.isCutExecuted = !!success;
+                this.ui.showMessage('ユーザープリセットを適用しました。', 'success');
+            }
+        });
     }
 
     // --- Event Handlers ---
@@ -1163,20 +1201,22 @@ class App {
     }
 
     handlePresetChange(name: string) {
-        this.resetScene();
-        this.presetManager.applyPreset(name);
-        this.executeCut();
-        const normal = this.cutter.getCutPlaneNormal();
-        if (normal) {
-            const distance = this.cube.size * 1.5;
-            const offset = new THREE.Vector3(0.5, 0.5, 0.5).normalize();
-            this.cameraTargetPosition = normal.clone().multiplyScalar(distance).add(offset.multiplyScalar(distance * 0.3));
-            this.isCameraAnimating = true;
-        }
-        const display = this.objectModelManager.getDisplayState();
-        this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
-        this.cutter.setTransparency(display.cubeTransparent);
-        this.selection.toggleVertexLabels(display.showVertexLabels);
+        this.whenNetFolded(() => {
+            this.finalizeResetScene();
+            this.presetManager.applyPreset(name);
+            this.executeCut();
+            const normal = this.cutter.getCutPlaneNormal();
+            if (normal) {
+                const distance = this.cube.size * 1.5;
+                const offset = new THREE.Vector3(0.5, 0.5, 0.5).normalize();
+                this.cameraTargetPosition = normal.clone().multiplyScalar(distance).add(offset.multiplyScalar(distance * 0.3));
+                this.isCameraAnimating = true;
+            }
+            const display = this.objectModelManager.getDisplayState();
+            this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
+            this.cutter.setTransparency(display.cubeTransparent);
+            this.selection.toggleVertexLabels(display.showVertexLabels);
+        });
     }
 
     previewLearningProblem(problem: LearningProblem | SnapPointID[]) {
@@ -1409,10 +1449,11 @@ class App {
     }
 
     configureCubeFromDimensions(lx: number, ly: number, lz: number) {
-        const applied = this.applyCubeConfiguration({ lx, ly, lz }, this.currentLabelMap);
-        if (applied && !this.useReactPresets) {
-            this.ui.resetToFreeSelectMode();
-        }
+        this.applyCubeConfiguration({ lx, ly, lz }, {
+            onApplied: () => {
+                if (!this.useReactPresets) this.ui.resetToFreeSelectMode();
+            }
+        });
     }
 
     configureVertexLabelsFromReact(labels: string[]) {
@@ -1479,8 +1520,7 @@ class App {
     handleUserPresetApply(id: string) {
         const state = this.userPresets.find(p => p.id === id);
         if (!state) return;
-        if (!this.applyUserPresetState(state)) return;
-        this.ui.showMessage('ユーザープリセットを適用しました。', 'success');
+        this.applyUserPresetState(state);
     }
 
     handleUserPresetEdit(id: string) {
@@ -1532,6 +1572,8 @@ class App {
         if (!enabled && this.netAnimationPlayer.isPlaying()) {
             this.netAnimationPlayer.stop();
             this.resetNetAnimationCaches();
+            // The stopped fold no longer completes, so its waiting action would be lost.
+            this.runNetAfterFoldAction();
         }
     }
 
@@ -1983,12 +2025,8 @@ class App {
             this.netManager.hide();
             this.clearNetSelectionHighlight();
             this.cube.setFaceOutlineVisible(false);
-            const after = this.netAfterFoldAction;
-            this.netAfterFoldAction = null;
-            if (after) {
-                after();
-                return;
-            }
+            if (this.runNetAfterFoldAction()) return;
+            this.restoreCutVisibility();
             const endPos = this.camera.position.clone();
             const endTarget = this.controls.target.clone();
             const endUp = this.camera.up.clone();
