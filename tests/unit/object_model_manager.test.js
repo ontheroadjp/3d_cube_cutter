@@ -49,6 +49,23 @@ describe('object model manager', () => {
     globalThis.document = originalDocument;
   });
 
+  it('returns displayed vertex names and restores the default names', () => {
+    const cube = new Cube(new THREE.Scene(), 8);
+    const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
+    const manager = new ObjectModelManager({ cube, resolver, ui: null });
+    manager.build();
+    expect(manager.getVertexLabel('V:0')).toBe('A');
+
+    cube.setVertexLabelMap({ 'V:0': 'X' });
+    manager.refreshVertexLabels();
+    expect(manager.getVertexLabel('V:0')).toBe('X');
+    expect(manager.getVertexLabel('V:1')).toBe('B');
+
+    cube.setVertexLabelMap(null);
+    manager.refreshVertexLabels();
+    expect(manager.getVertexLabel('V:0')).toBe('A');
+  });
+
   it('tracks cut intersections on edges', () => {
     const scene = new THREE.Scene();
     const cube = new Cube(scene, 10);

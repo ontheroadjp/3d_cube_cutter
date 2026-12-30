@@ -1,59 +1,73 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initReactApp } from '../../js/ui/reactApp.js';
 
-const createElement = () => ({
-  classList: { add: vi.fn(), remove: vi.fn() },
-});
+const DISPLAY = {
+  showVertexLabels: true,
+  showFaceLabels: true,
+  edgeLabelMode: 'visible',
+  showCutSurface: true,
+  showPyramid: false,
+  cubeTransparent: true,
+  showCutPoints: true,
+  colorizeCutLines: false,
+  showNormalHelper: false,
+  faceColorTheme: 'blue'
+};
 
 describe('reactApp init', () => {
-  beforeEach(() => {
-    const elements = new Map();
-    elements.set('react-root', createElement());
-    elements.set('react-settings-root', createElement());
-    elements.set('react-user-presets-root', createElement());
-    elements.set('react-learning-root', createElement());
-    elements.set('react-learning-header-root', createElement());
-    elements.set('react-topbar-root', createElement());
+  const startApp = (engine = {}) => {
+    global.__engine = { getDisplayState: () => DISPLAY, ...engine };
+    act(() => initReactApp());
+  };
 
-    global.document = /** @type {any} */ ({
-      getElementById: (id) => elements.get(id) || null,
-    });
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <div id="react-root"></div>
+      <div id="mode-bar-root"></div>
+      <div id="react-side-panel-root"></div>
+    `;
   });
 
   afterEach(() => {
-    delete global.document;
-    vi.resetModules();
+    cleanup();
+    document.body.innerHTML = '';
+    delete global.__engine;
   });
 
-  it.skip('should mount react roots', async () => {
-    vi.mock('react-dom/client', () => ({
-      createRoot: vi.fn(() => ({ render: vi.fn() })),
-    }));
+  it('should mount the explanation, mode bar and side panel', () => {
+    startApp();
 
-    const { initReactApp } = await import('../../js/ui/reactApp.js');
-    const { createRoot } = await import('react-dom/client');
+    act(() => global.__setExplanation('頂点 A を通る切断面です。'));
 
-    initReactApp();
-
-    expect(createRoot).toHaveBeenCalledTimes(6);
+    expect(screen.getByText('頂点 A を通る切断面です。')).toBeTruthy();
+    expect(screen.getByText('切断')).toBeTruthy();
+    expect(screen.getByTitle('Settings')).toBeTruthy();
   });
 
-  it.skip('should call configureVertexLabels helper', async () => {
-    const configure = vi.fn();
-    global.__engine = { configureVertexLabels: configure };
+  it('should configure vertex labels from the settings panel', () => {
+    const configureVertexLabels = vi.fn();
+    startApp({ configureVertexLabels, getVertexLabelMap: () => null });
 
-    const { invokeConfigureVertexLabels } = await import('../../js/ui/reactApp.js');
-    invokeConfigureVertexLabels();
+    fireEvent.click(screen.getByTitle('Settings'));
+    fireEvent.click(screen.getByText('頂点ラベルを設定...'));
+    fireEvent.change(screen.getByDisplayValue('A'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByText('保存'));
 
-    expect(configure).toHaveBeenCalled();
+    expect(configureVertexLabels).toHaveBeenCalledWith(['X', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
   });
 
-  it.skip('should call configureCube helper', async () => {
-    const configure = vi.fn();
-    global.__engine = { configureCube: configure };
+  it('should configure the solid dimensions from the settings panel', () => {
+    const configureCube = vi.fn();
+    startApp({ configureCube, getCubeSize: () => ({ lx: 8, ly: 8, lz: 8 }) });
 
-    const { invokeConfigureCube } = await import('../../js/ui/reactApp.js');
-    invokeConfigureCube();
+    fireEvent.click(screen.getByTitle('Settings'));
+    fireEvent.click(screen.getByText('立体図形'));
+    screen.getAllByRole('spinbutton').forEach((input, index) => {
+      fireEvent.change(input, { target: { value: ['10', '6', '4'][index] } });
+    });
+    fireEvent.click(screen.getByText('立体図形を再作成'));
 
-    expect(configure).toHaveBeenCalled();
+    expect(configureCube).toHaveBeenCalledWith(10, 6, 4);
   });
 });

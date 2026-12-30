@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createLabel, createMarker } from './utils.js';
 import { parseSnapPointId, normalizeSnapPointId } from './geometry/snapPointId.js';
+import { formatLength } from './geometry/measurement.js';
 import type { IntersectionPoint, SnapPointID } from './types.js';
 
 export class SelectionManager {
@@ -171,8 +172,8 @@ export class SelectionManager {
       const d1 = start.distanceTo(proj);
       const d2 = end.distanceTo(proj);
       
-      const l1 = d1.toFixed(1).replace(/\.0$/, '') + "cm";
-      const l2 = d2.toFixed(1).replace(/\.0$/, '') + "cm";
+      const l1 = formatLength(d1);
+      const l2 = formatLength(d2);
 
       // 位置計算（中点）
       const center1 = new THREE.Vector3().addVectors(start, proj).multiplyScalar(0.5);
@@ -239,8 +240,8 @@ export class SelectionManager {
     if (!start || !end) return;
     const d1 = start.distanceTo(point);
     const d2 = end.distanceTo(point);
-    const l1 = d1.toFixed(1).replace(/\.0$/, '') + "cm";
-    const l2 = d2.toFixed(1).replace(/\.0$/, '') + "cm";
+    const l1 = formatLength(d1);
+    const l2 = formatLength(d2);
 
     const center1 = new THREE.Vector3().addVectors(start, point).multiplyScalar(0.5);
     const center2 = new THREE.Vector3().addVectors(point, end).multiplyScalar(0.5);

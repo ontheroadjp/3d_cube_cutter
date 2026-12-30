@@ -1192,7 +1192,7 @@ export function CuboidSettingsPanel() {
       })
     ),
     React.createElement('div', { className: 'mb-2' },
-      React.createElement('label', { className: 'form-label small mb-1' }, '奥行き (Ly)'),
+      React.createElement('label', { className: 'form-label small mb-1' }, '高さ (Ly)'),
       React.createElement('input', {
         type: 'number', className: 'form-control form-control-sm',
         value: ly,
@@ -1200,7 +1200,7 @@ export function CuboidSettingsPanel() {
       })
     ),
     React.createElement('div', { className: 'mb-3' },
-      React.createElement('label', { className: 'form-label small mb-1' }, '高さ (Lz)'),
+      React.createElement('label', { className: 'form-label small mb-1' }, '奥行き (Lz)'),
       React.createElement('input', {
         type: 'number', className: 'form-control form-control-sm',
         value: lz,

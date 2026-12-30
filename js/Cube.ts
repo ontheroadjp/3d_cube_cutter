@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createLabel } from './utils.js';
 import { getDefaultIndexMap } from './geometry/indexMap.js';
+import { formatLength } from './geometry/measurement.js';
 import type { CubeSize } from './types.js';
 import type { GeometryResolver } from './geometry/GeometryResolver.js';
 import type { ObjectModel, VertexID, EdgeID, FaceID } from './model/objectModel.js';
@@ -119,6 +120,7 @@ export class Cube {
 
   // Cache for the last synced model state to avoid redundant updates
   private lastModelHash: string | null = null;
+  private lastVertexLabelHash: string | null = null;
 
   private computeSolidCenter(ssot: ObjectModel['ssot']) {
     if (!this.resolver) return new THREE.Vector3();
@@ -155,7 +157,14 @@ export class Cube {
 
     // Check if we actually need to sync
     const modelHash = this.computeModelHash(model);
-    if (modelHash === this.lastModelHash) return;
+    const vertexLabelHash = this.computeVertexLabelHash(model);
+    const vertexLabelsChanged = vertexLabelHash !== this.lastVertexLabelHash;
+    this.lastVertexLabelHash = vertexLabelHash;
+    if (modelHash === this.lastModelHash) {
+      // Rebuilding faces would reset their net transforms, so a rename only updates vertices.
+      if (vertexLabelsChanged) this.syncVertices(model);
+      return;
+    }
     this.lastModelHash = modelHash;
 
     const { solid } = this.getActiveSolidAndPresentation(model);
@@ -295,6 +304,11 @@ export class Cube {
         : '';
       const displayHash = `${display.showVertexLabels},${display.showFaceLabels},${display.edgeLabelMode},${display.cubeTransparent}`;
       return `${faceIds}|${edgeIds}|${vertexIds}|${snapHash}|${solid.meta.size.lx},${solid.meta.size.ly},${solid.meta.size.lz}|${displayHash}`;
+  }
+
+  private computeVertexLabelHash(model: ObjectModel): string {
+      const { vertices } = this.getActiveSolidAndPresentation(model);
+      return JSON.stringify(Object.keys(vertices).sort().map((id) => [id, vertices[id].label]));
   }
 
   private syncFaces(model: ObjectModel) {
@@ -656,6 +670,11 @@ export class Cube {
       return labels[baseId] || baseId.replace('F:', '');
   }
 
+  // Label scale depends on the solid size, so a resize outdates labels whose text is unchanged.
+  private isLabelCurrent(label: THREE.Sprite, text: string) {
+      return label.userData.labelText === text && label.userData.solidSize === this.size;
+  }
+
   private syncFaceLabel(
     id: FaceID,
     vertices: THREE.Vector3[],
@@ -668,12 +687,12 @@ export class Cube {
       const center = vertices.reduce((acc, v) => acc.add(v), new THREE.Vector3()).divideScalar(vertices.length);
       const text = this.getFaceLabelText(id, isCutFace, sourceFaceId);
 
-      if (!label || label.userData?.labelText !== text) {
+      if (!label || !this.isLabelCurrent(label, text)) {
           if (label) {
               this.scene.remove(label);
           }
           label = createLabel(text, this.size / 8, 'rgba(0,0,0,0.5)');
-          label.userData = { labelText: text, baseVisible: visible, isCutFace };
+          label.userData = { labelText: text, solidSize: this.size, baseVisible: visible, isCutFace };
           this.scene.add(label);
           this.faceLabels.set(id, label);
       }
@@ -711,14 +730,14 @@ export class Cube {
       let label = this.edgeLabels.get(id);
       const center = v0.clone().add(v1).multiplyScalar(0.5);
       const length = v0.distanceTo(v1);
-      const text = `${length.toFixed(0)}cm`;
+      const text = formatLength(length);
 
-      if (!label || label.userData?.labelText !== text) {
+      if (!label || !this.isLabelCurrent(label, text)) {
           if (label) {
               this.scene.remove(label);
           }
           label = createLabel(text, this.size / 15);
-          label.userData = { labelText: text };
+          label.userData = { labelText: text, solidSize: this.size };
           this.scene.add(label);
           this.edgeLabels.set(id, label);
       }
@@ -728,8 +747,12 @@ export class Cube {
 
   private syncVertexLabel(id: VertexID, pos: THREE.Vector3, text: string, visible: boolean) {
       let sprite = this.vertexSprites.get(id);
-      if (!sprite) {
+      if (!sprite || !this.isLabelCurrent(sprite, text)) {
+          if (sprite) {
+              this.scene.remove(sprite);
+          }
           sprite = createLabel(text, this.size / 10);
+          sprite.userData = { labelText: text, solidSize: this.size };
           this.scene.add(sprite);
           this.vertexSprites.set(id, sprite);
       }
@@ -797,7 +820,9 @@ export class Cube {
   resize(camera: THREE.OrthographicCamera, width: number, height: number) {
     const aspect = width / height;
     const padding = 5;
-    const baseSize = this.size / 2 + padding;
+    const { lx, ly, lz } = this.edgeLengths;
+    // The fixed padding covers small solids; a large one needs its whole diagonal to stay in view.
+    const baseSize = Math.max(this.size / 2 + padding, Math.hypot(lx, ly, lz) / 2 + 1);
     const verticalSize = aspect < 1 ? baseSize / aspect : baseSize;
     camera.left = -verticalSize * aspect;
     camera.right = verticalSize * aspect;
@@ -811,15 +836,7 @@ export class Cube {
       return edgeId; // SelectionManager now handles ID directly
   }
 
-  // Legacy helper for SnapPointID generation
-  getSnapPointIdForEdgeId(edgeId: string, numerator: number, denominator: number) {
-      if (!edgeId || !denominator) return null;
-      const cleanEdgeId = edgeId.startsWith('E:') ? edgeId.slice(2) : edgeId;
-      const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
-      const common = gcd(numerator, denominator);
-      return `E:${cleanEdgeId}@${numerator / common}/${denominator / common}`;
-  }
-
+  // Legacy helpers for SnapPointID generation
   getSnapPointIdForVertexLabel(label: string) {
       const labels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
       const index = labels.indexOf(label);
@@ -852,11 +869,19 @@ export class Cube {
       this.edgeHitboxes.forEach(m => m.visible = visible);
   }
 
-  // --- Stub legacy methods to avoid immediate crashes in main.ts ---
-  createCube(edgeLengths: number[] | number) {
-      // No-op or initial build? 
-      // In new pipeline, this should trigger ObjectModel update which then calls syncWithModel.
+  /**
+   * Sets the dimensions used by the next ObjectModel build, which then calls syncWithModel.
+   */
+  createCube(edgeLengths: [number, number, number] | number) {
+      const [lx, ly, lz] = typeof edgeLengths === 'number'
+        ? [edgeLengths, edgeLengths, edgeLengths]
+        : edgeLengths;
+      // The current model holds the previous object, so replace it instead of mutating it.
+      this.edgeLengths = { lx, ly, lz };
+      this.size = Math.max(lx, ly, lz);
   }
+
+  // --- Stub legacy methods to avoid immediate crashes in main.ts ---
   setVertexLabelMap(labelMap: any) {
       this.displayLabelMap = labelMap;
   }

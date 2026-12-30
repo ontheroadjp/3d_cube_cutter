@@ -13,11 +13,18 @@ import { NoopStorageAdapter, IndexedDbStorageAdapter } from './js/storage/storag
 import { CutService } from './js/cutter/CutService.js';
 import { initReactApp } from './js/ui/reactApp.js';
 import { ObjectModelManager, type EngineEvent } from './js/model/objectModelManager.js';
-import type { CutFacePolygon, DisplayState, LearningProblem, UserPresetState } from './js/types.js';
+import type { CubeSize, CutFacePolygon, DisplayState, LearningProblem, UserPresetState } from './js/types.js';
 import type { ObjectNetState, NetPlan } from './js/model/objectModel.js';
 import { emptyTap, pickTouch, trackTap } from './js/interaction/touchPicking.js';
-import { normalizeSnapPointId, parseSnapPointId, type SnapPointID } from './js/geometry/snapPointId.js';
+import { canonicalizeSnapPointId, normalizeSnapPointId, parseSnapPointId, type SnapPointID } from './js/geometry/snapPointId.js';
+import { isValidCubeSize, snapToEdge } from './js/geometry/measurement.js';
 import { createLabel, createMarker } from './js/utils.js';
+
+const BASE_CAMERA_DISTANCE = Math.hypot(10, 8, 10);
+const CAMERA_CLEARANCE = 2;
+const BASE_CAMERA_FAR = 100;
+// The net view places the camera three solid sizes away and unfolds faces beyond the solid.
+const CAMERA_FAR_PER_SIZE = 8;
 
 const NET_SELECTION_MESSAGES = {
     selectPrompt: "基準面を選択してください。",
@@ -198,8 +205,6 @@ class App {
         this.netUnfoldDuration = 900;
         this.netUnfoldFaceDuration = 900;
         this.netUnfoldStagger = 800;
-        const baseCameraPosition = new THREE.Vector3(10, 8, 10);
-        const baseDistance = baseCameraPosition.length();
         const yawRight = THREE.MathUtils.degToRad(15);
         const pitchUp = THREE.MathUtils.degToRad(10);
         const baseDir = new THREE.Vector3(
@@ -207,7 +212,7 @@ class App {
             Math.tan(pitchUp),
             1
         ).normalize();
-        this.defaultCameraPosition = baseDir.multiplyScalar(baseDistance);
+        this.defaultCameraPosition = baseDir.multiplyScalar(BASE_CAMERA_DISTANCE);
         this.defaultCameraTarget = new THREE.Vector3(0, 0, 0);
         this.defaultCameraZoom = 1;
         this.netBoundsPadding = 0.75;
@@ -292,7 +297,7 @@ class App {
 
         const size = 8;
         const aspect = window.innerWidth / window.innerHeight;
-        this.camera = new THREE.OrthographicCamera(-size * aspect, size * aspect, size, -size, 0.1, 100);
+        this.camera = new THREE.OrthographicCamera(-size * aspect, size * aspect, size, -size, 0.1, BASE_CAMERA_FAR);
         this.camera.position.copy(this.defaultCameraPosition);
         this.camera.lookAt(0, 0, 0);
         this.camera.zoom = this.defaultCameraZoom;
@@ -694,16 +699,12 @@ class App {
         const parsed = parseSnapPointId(snapId);
         if (!parsed) return '図に印をつけよう。';
         if (parsed.type === 'vertex') {
-            const index = Number(parsed.vertexIndex);
-            const label = this.cube.getDisplayLabelByIndex(index) || parsed.vertexIndex;
+            const label = this.objectModelManager.getVertexLabel(`V:${parsed.vertexIndex}`);
             return `頂点${label}に印をつけよう。`;
         }
         if (parsed.type === 'edge') {
-            const edgeIndex = parsed.edgeIndex || '';
-            const i1 = Number(edgeIndex[0]);
-            const i2 = Number(edgeIndex[1]);
-            const label1 = this.cube.getDisplayLabelByIndex(i1) || edgeIndex[0];
-            const label2 = this.cube.getDisplayLabelByIndex(i2) || edgeIndex[1];
+            const [label1, label2] = parsed.edgeIndex.split('-')
+                .map(index => this.objectModelManager.getVertexLabel(`V:${index}`));
             const ratio = parsed.ratio;
             if (ratio && ratio.numerator * 2 === ratio.denominator) {
                 return `辺${label1}${label2}の中点に印をつけよう。`;
@@ -784,22 +785,43 @@ class App {
         }
     }
 
-    applyUserPresetState(state: UserPresetState) {
-        if (!state) return;
-        this.resetScene();
-
-        const size = state.cube && state.cube.size;
-        if (size && typeof size.lx === 'number' && typeof size.ly === 'number' && typeof size.lz === 'number') {
-            this.cube.createCube([size.lx, size.ly, size.lz]);
-            this.resolver.setSize(this.cube.getSize());
-            this.objectModelManager.syncFromCube();
+    /**
+     * Recreates the solid. Returns false and keeps the current scene when the size is invalid.
+     */
+    applyCubeConfiguration(size: unknown, labelMap: Record<string, string> | null): boolean {
+        if (!isValidCubeSize(size)) {
+            this.ui.showMessage('辺の長さには0より大きい数を入力してください。', 'warning');
+            return false;
         }
-
-        const labelMap = state.cube ? state.cube.labelMap : null;
-        this.currentLabelMap = labelMap || null;
-        this.cube.setVertexLabelMap(this.currentLabelMap);
-        this.resolver.setLabelMap(this.currentLabelMap);
+        const { lx, ly, lz } = size;
+        this.fitCameraDepth({ lx, ly, lz });
+        // Reset first: it re-syncs the old model, which would overwrite the new cube size.
+        this.resetScene();
+        this.cube.createCube([lx, ly, lz]);
+        this.resolver.setSize(this.cube.getSize());
+        this.currentLabelMap = labelMap;
+        this.cube.setVertexLabelMap(labelMap);
+        this.resolver.setLabelMap(labelMap);
         this.objectModelManager.syncFromCube();
+        this.handleResize();
+        return true;
+    }
+
+    // Keeps the solid, and its unfolded net, between the near and far planes.
+    fitCameraDepth({ lx, ly, lz }: CubeSize) {
+        const distance = Math.max(BASE_CAMERA_DISTANCE, Math.hypot(lx, ly, lz) / 2 + CAMERA_CLEARANCE);
+        this.defaultCameraPosition.setLength(distance);
+        this.camera.far = Math.max(BASE_CAMERA_FAR, Math.max(lx, ly, lz) * CAMERA_FAR_PER_SIZE);
+        this.camera.updateProjectionMatrix();
+    }
+
+    applyUserPresetState(state: UserPresetState): boolean {
+        if (!state) return false;
+        const applied = this.applyCubeConfiguration(
+            state.cube?.size ?? this.cube.getSize(),
+            state.cube?.labelMap || null
+        );
+        if (!applied) return false;
 
         this.applyDisplayState(state.display || {});
         if (typeof (globalThis as any).__setDisplayState === 'function') {
@@ -808,13 +830,9 @@ class App {
 
         const snapIds = state.cut && Array.isArray(state.cut.snapPoints) ? state.cut.snapPoints : [];
         const inverted = state.cut ? !!state.cut.inverted : false;
-        const solid = this.objectModelManager.getOriginalSolid();
-        const success = this.cutService.restorePresetCut({
-            snapIds,
-            inverted,
-            structure: solid
-        });
+        const success = this.cutService.restorePresetCut({ snapIds, inverted });
         this.isCutExecuted = !!success;
+        return true;
     }
 
     // --- Event Handlers ---
@@ -949,12 +967,18 @@ class App {
         const direction = edge.end.clone().sub(edge.start);
         const length = direction.length();
         const projected = point.clone().sub(edge.start).dot(direction.normalize());
-        const snapped = Math.max(0, Math.min(length, Math.round(projected)));
-        const snapId = this.cube.getSnapPointIdForEdgeId(edgeId, Math.round(snapped), Math.round(length));
+        // The ID and the position come from one ratio, so they cannot describe different points.
+        const { numerator, denominator } = snapToEdge(length, projected);
+        const snapId = canonicalizeSnapPointId(`${edgeId}@${numerator}/${denominator}`);
         if (!snapId) return null;
+        if (snapId.startsWith('V:')) {
+            const vertex = this.cube.getVertexObjectById(snapId);
+            const position = this.resolver.resolveVertex(snapId);
+            return vertex && position ? { object: vertex, point: position, snapId, isMidpoint: false } : null;
+        }
         return {
-            object, snapId, point: edge.start.clone().addScaledVector(direction, snapped),
-            isMidpoint: Math.abs(snapped - length / 2) < 0.1
+            object, snapId, point: edge.start.clone().lerp(edge.end, numerator / denominator),
+            isMidpoint: numerator * 2 === denominator
         };
     }
 
@@ -1377,46 +1401,18 @@ class App {
 
     handleConfigureClick() {
         const lxStr = prompt("辺ABの長さ(cm)", "10");
-        const lyStr = prompt("辺ADの長さ(cm)", "10");
-        const lzStr = prompt("辺AEの長さ(cm)", "10");
+        const lyStr = prompt("辺AEの長さ(cm)", "10");
+        const lzStr = prompt("辺ADの長さ(cm)", "10");
         if (lxStr !== null && lyStr !== null && lzStr !== null) {
-            const lx = parseFloat(lxStr);
-            const ly = parseFloat(lyStr);
-            const lz = parseFloat(lzStr);
-            if (!isNaN(lx) && !isNaN(ly) && !isNaN(lz)) {
-                this.resetScene();
-                if (!this.useReactPresets) {
-                    this.ui.resetToFreeSelectMode();
-                }
-                this.cube.createCube([lx, ly, lz]);
-                this.resolver.setSize(this.cube.getSize());
-                this.objectModelManager.syncFromCube();
-                if (this.currentLabelMap) {
-                    this.cube.setVertexLabelMap(this.currentLabelMap);
-                    this.resolver.setLabelMap(this.currentLabelMap);
-                }
-                const display = this.objectModelManager.getDisplayState();
-                this.objectModelManager.applyDisplayToView(display);
-                this.cutter.setTransparency(display.cubeTransparent);
-            }
+            this.configureCubeFromDimensions(parseFloat(lxStr), parseFloat(lyStr), parseFloat(lzStr));
         }
     }
 
     configureCubeFromDimensions(lx: number, ly: number, lz: number) {
-        this.resetScene();
-        if (!this.useReactPresets) {
+        const applied = this.applyCubeConfiguration({ lx, ly, lz }, this.currentLabelMap);
+        if (applied && !this.useReactPresets) {
             this.ui.resetToFreeSelectMode();
         }
-        this.cube.createCube([lx, ly, lz]);
-        this.resolver.setSize(this.cube.getSize());
-        this.objectModelManager.syncFromCube();
-        if (this.currentLabelMap) {
-            this.cube.setVertexLabelMap(this.currentLabelMap);
-            this.resolver.setLabelMap(this.currentLabelMap);
-        }
-        const display = this.objectModelManager.getDisplayState();
-        this.objectModelManager.applyDisplayToView(display);
-        this.cutter.setTransparency(display.cubeTransparent);
     }
 
     configureVertexLabelsFromReact(labels: string[]) {
@@ -1436,10 +1432,8 @@ class App {
         this.currentLabelMap = labelMap;
         this.cube.setVertexLabelMap(labelMap);
         this.resolver.setLabelMap(labelMap);
-        this.objectModelManager.syncFromCube();
-        const display = this.objectModelManager.getDisplayState();
-        this.objectModelManager.applyDisplayToView(display);
-        this.cutter.setTransparency(display.cubeTransparent);
+        this.objectModelManager.refreshVertexLabels();
+        this.cutService.refreshExplanation();
     }
 
     handleCancelUserPresetEdit() {
@@ -1485,7 +1479,7 @@ class App {
     handleUserPresetApply(id: string) {
         const state = this.userPresets.find(p => p.id === id);
         if (!state) return;
-        this.applyUserPresetState(state);
+        if (!this.applyUserPresetState(state)) return;
         this.ui.showMessage('ユーザープリセットを適用しました。', 'success');
     }
 
@@ -2262,8 +2256,7 @@ class App {
         const snapIds = this.cutter.getLastSnapIds();
         if (!snapIds || snapIds.length < 3) return;
         this.cutter.setCutInverted(!this.cutter.isCutInverted(), false);
-        const solid = this.objectModelManager.getOriginalSolid();
-        this.cutService.executeCut({ snapIds, structure: solid });
+        this.cutService.executeCut({ snapIds });
     }
 
     getSolidCenter() {

@@ -4,7 +4,6 @@ import type { Cutter } from '../Cutter.js';
 import type { SelectionManager } from '../SelectionManager.js';
 import type { UIManager } from '../UIManager.js';
 import type { GeometryResolver } from '../geometry/GeometryResolver.js';
-import type { SolidSSOT } from '../model/objectModel.js';
 import { generateExplanation } from '../education/explanationGenerator.js';
 import { hasSafeSnapPointFraction } from './CutComputation.js';
 
@@ -37,7 +36,7 @@ export class CutService {
     this.ui = ui;
   }
 
-  executeCut({ snapIds, structure }: { snapIds?: SnapPointID[]; structure?: SolidSSOT | null } = {}) {
+  executeCut({ snapIds }: { snapIds?: SnapPointID[] } = {}) {
     const ids = snapIds && snapIds.length ? snapIds : this.selection.getSelectedSnapIds();
     if (ids.length < 3) return false;
 
@@ -73,24 +72,33 @@ export class CutService {
       faceAdjacency: cutState.faceAdjacency,
     });
 
-    const explanation = generateExplanation({
-      snapIds: ids,
-      outlineRefs: cutState.outlineRefs,
-      structure: structure || solid,
-    });
-    this.ui.setExplanation(explanation);
+    this.refreshExplanation();
 
     return true;
   }
 
+  /** Regenerates the explanation of the current cut, for example after a vertex is renamed. */
+  refreshExplanation() {
+    const model = this.objectModelManager.getModel();
+    if (!model?.cutInput) return;
+    // Labels are presentation data and are not stored in the original solid (#216).
+    this.ui.setExplanation(generateExplanation({
+      snapIds: model.cutInput.snapIds,
+      outlineRefs: model.derived.cut?.outlineRefs,
+      structure: {
+        vertices: model.presentation.vertices,
+        edges: model.ssot.edges,
+        faces: model.ssot.faces,
+      },
+    }));
+  }
+
   restorePresetCut({
     snapIds,
-    inverted = false,
-    structure
+    inverted = false
   }: {
     snapIds?: SnapPointID[];
     inverted?: boolean;
-    structure?: SolidSSOT | null;
   } = {}): boolean {
     const ids = Array.isArray(snapIds) ? snapIds : [];
     this.selection.reset();
@@ -112,7 +120,6 @@ export class CutService {
       return false;
     }
 
-    const solid = structure ?? this.objectModelManager.getOriginalSolid();
-    return this.executeCut({ snapIds: ids, structure: solid });
+    return this.executeCut({ snapIds: ids });
   }
 }

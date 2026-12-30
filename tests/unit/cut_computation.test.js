@@ -203,6 +203,43 @@ describe('exact unified cut computation', () => {
     ).toBeNull();
   });
 
+  it('explains a cut with displayed vertex names and keeps the cut when a vertex is renamed', () => {
+    const scene = new THREE.Scene();
+    const cube = new Cube(scene, 8);
+    const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
+    const ui = {
+      getDisplayState: () => DEFAULT_DISPLAY,
+      setExplanation: vi.fn(),
+      showMessage: vi.fn(),
+      updateSelectionCount: vi.fn()
+    };
+    const selection = new SelectionManager(scene, cube, ui, resolver);
+    const manager = new ObjectModelManager({ cube, resolver, ui, selection });
+    manager.build(DEFAULT_DISPLAY);
+    const cutter = new Cutter(scene);
+    const cutService = new CutService({ cutter, objectModelManager: manager, selection, resolver, ui });
+
+    cutService.refreshExplanation();
+    expect(ui.setExplanation).not.toHaveBeenCalled();
+
+    expect(cutService.executeCut({ snapIds: ['V:0', 'E:1-2@1/3', 'E:5-6@1/2'] })).toBe(true);
+    const defaultText = ui.setExplanation.mock.lastCall[0];
+    expect(defaultText).toContain('頂点 A を通る');
+    expect(defaultText).toContain('辺 B-C 上の比率 1:2');
+    expect(defaultText).toContain('辺 F-G の中点');
+    expect(defaultText).not.toMatch(/[VEF]:\d/);
+
+    const activeSolid = structuredClone(manager.getActiveSolid());
+    cube.setVertexLabelMap({ 'V:0': 'X', 'V:1': 'Y' });
+    manager.refreshVertexLabels();
+    cutService.refreshExplanation();
+
+    const renamedText = ui.setExplanation.mock.lastCall[0];
+    expect(renamedText).toContain('頂点 X を通る');
+    expect(renamedText).toContain('辺 Y-C 上の比率 1:2');
+    expect(manager.getActiveSolid()).toEqual(activeSolid);
+  });
+
   it('keeps model.ssot unchanged across CutService executeCut and flip', () => {
     const scene = new THREE.Scene();
     const cube = new Cube(scene, 8);
