@@ -7,7 +7,8 @@ import { UIManager } from './js/UIManager.js';
 import { Cutter } from './js/Cutter.js';
 import { PresetManager } from './js/presets/PresetManager.js';
 import { NetManager } from './js/net/NetManager.js';
-import { AnimationPlayer } from './js/animation/AnimationPlayer.js';
+import { NetController } from './js/net/NetController.js';
+import { getOutwardFaceNormal, type SolidGeometry } from './js/net/netCameraPose.js';
 import { GeometryResolver } from './js/geometry/GeometryResolver.js';
 import { buildUserPresetState } from './js/presets/userPresetState.js';
 import { NoopStorageAdapter, IndexedDbStorageAdapter } from './js/storage/storageAdapter.js';
@@ -15,23 +16,10 @@ import { CutService } from './js/cutter/CutService.js';
 import { initReactApp } from './js/ui/reactApp.js';
 import { ObjectModelManager, type EngineEvent } from './js/model/objectModelManager.js';
 import type { CubeSize, DisplayState, LearningProblem, UserPresetForm, UserPresetState } from './js/types.js';
-import type { ObjectNetState, NetPlan } from './js/model/objectModel.js';
 import { emptyTap, pickTouch, trackTap } from './js/interaction/touchPicking.js';
 import { canonicalizeSnapPointId, normalizeSnapPointId, parseSnapPointId, type SnapPointID } from './js/geometry/snapPointId.js';
 import { isValidCubeSize, snapToEdge } from './js/geometry/measurement.js';
 import { createLabel, createMarker } from './js/utils.js';
-
-const NET_FACE_DURATION_SEC = 0.9;
-const NET_FACE_STAGGER_SEC = 0.8;
-
-const NET_SELECTION_MESSAGES = {
-    selectPrompt: "基準面を選択してください。",
-    cancel: "基準面選択をキャンセルしました。",
-    confirmStep: "基準面を確定しました。ステップで展開します。",
-    confirmAuto: "基準面を確定しました。展開します。"
-} as const;
-
-type NetSelectionMessageKey = keyof typeof NET_SELECTION_MESSAGES;
 
 const isDebugEnabled = () => {
     const flag = (globalThis as any).__DEBUG__ === true || (globalThis as any).DEBUG === true;
@@ -46,7 +34,6 @@ const isDebugEnabled = () => {
 class App {
     isCutExecuted: boolean;
     uiMode: 'rotate' | 'cut' | 'net';
-    currentNetPlan: NetPlan | null;
     snappedPointInfo: {
         point: THREE.Vector3;
         object: THREE.Object3D;
@@ -101,31 +88,8 @@ class App {
     objectModelManager: ObjectModelManager;
     currentMode: string;
     panelOpen: boolean;
-    netAnimationPlayer: AnimationPlayer;
-    netAnimationDirection: 'open' | 'close';
-    netPlaybackMode: 'auto' | 'step';
-    netStepIndex: number;
-    netStepAnimating: boolean;
-    netFaceProgress: Map<string, number>;
-    netCameraStarts: Map<string, { position: THREE.Vector3; target: THREE.Vector3 }>;
-    netCameraEnds: Map<string, { position: THREE.Vector3; target: THREE.Vector3 }>;
-    netSelectionActive: boolean;
-    netHoverFaceId: string | null;
-    netRootFaceId: string | null;
-    netSelectedFaceId: string | null;
-    netCameraCenter: THREE.Vector3;
-    netCameraNormal: THREE.Vector3;
-    netCameraBasisU: THREE.Vector3;
-    netCameraBasisV: THREE.Vector3;
-    netCameraObliqueDir: THREE.Vector3;
-    netCameraTopPosition: THREE.Vector3;
-    netCameraObliquePosition: THREE.Vector3;
-    netCameraObliqueUp: THREE.Vector3;
-    netCameraTopUp: THREE.Vector3;
-    netPreCameraTimeout: ReturnType<typeof setTimeout> | null;
-    netCameraFrontDir: THREE.Vector3;
-    netCameraRightDir: THREE.Vector3;
-    netAfterFoldAction: (() => void) | null;
+    solidGeometry: SolidGeometry;
+    net: NetController;
     layoutPanelOffset: number;
     layoutTargetPanelOffset: number;
     layoutTransitionStart: number;
@@ -138,7 +102,6 @@ class App {
         // --- State Properties ---
         this.isCutExecuted = false;
         this.uiMode = 'rotate';
-        this.currentNetPlan = null;
         this.snappedPointInfo = null;
         this.currentLabelMap = null;
         this.userPresets = [];
@@ -146,33 +109,6 @@ class App {
         this.userPresetStorage = this.createUserPresetStorage();
         this.currentMode = 'free';
         this.panelOpen = false;
-        this.netFaceProgress = new Map();
-        this.netCameraStarts = new Map();
-        this.netCameraEnds = new Map();
-        this.netAnimationDirection = 'open';
-        this.netPlaybackMode = 'auto';
-        this.netStepIndex = 0;
-        this.netStepAnimating = false;
-        this.netAnimationPlayer = new AnimationPlayer({
-            dispatch: this.dispatchNetAnimation.bind(this)
-        });
-        this.netSelectionActive = false;
-        this.netHoverFaceId = null;
-        this.netRootFaceId = null;
-        this.netSelectedFaceId = null;
-        this.netCameraCenter = new THREE.Vector3();
-        this.netCameraNormal = new THREE.Vector3();
-        this.netCameraBasisU = new THREE.Vector3();
-        this.netCameraBasisV = new THREE.Vector3();
-        this.netCameraObliqueDir = new THREE.Vector3();
-        this.netCameraTopPosition = new THREE.Vector3();
-        this.netCameraObliquePosition = new THREE.Vector3();
-        this.netCameraObliqueUp = new THREE.Vector3(0, 1, 0);
-        this.netCameraTopUp = new THREE.Vector3(0, 1, 0);
-        this.netPreCameraTimeout = null;
-        this.netCameraFrontDir = new THREE.Vector3();
-        this.netCameraRightDir = new THREE.Vector3();
-        this.netAfterFoldAction = null;
         this.layoutPanelOffset = 0;
         this.layoutTargetPanelOffset = 0;
         this.layoutTransitionStart = 0;
@@ -202,7 +138,6 @@ class App {
         document.body.appendChild(this.renderer.domElement);
 
         this.cameraController = new CameraController(this.renderer.domElement);
-        this.cameraController.onMoveEnd = () => this.updateNetPlaybackState();
         this.camera = this.cameraController.camera;
         this.controls = this.cameraController.controls;
 
@@ -245,6 +180,18 @@ class App {
             resolver: this.resolver,
             ui: this.ui
         });
+        this.solidGeometry = { resolver: this.resolver, objectModelManager: this.objectModelManager };
+        this.net = new NetController({
+            ...this.solidGeometry,
+            cube: this.cube,
+            cutter: this.cutter,
+            ui: this.ui,
+            camera: this.cameraController,
+            netManager: this.netManager,
+            clearSnap: () => this.clearSnap(),
+            restoreCut: () => this.restoreCutVisibility(),
+            onAlign: () => { this.debugNetLogDone = false; }
+        });
         this.cube.setResolver(this.resolver); // NEW
         this.cutter.setEdgeHighlightColorResolver((edgeId: string) => this.objectModelManager.getEdgeHighlightColor(edgeId));
     }
@@ -262,7 +209,7 @@ class App {
             applyPreset: (name) => this.handlePresetChange(name),
             setMode: (mode) => this.handleModeChange(mode),
             flipCut: () => this.handleFlipCutClick(),
-            toggleNet: () => this.handleToggleNetClick(),
+            toggleNet: () => this.net.toggle(),
             resetScene: () => this.handleResetClick(),
             applyLearningProblem: (problem) => this.previewLearningProblem(problem),
             previewLearningProblem: (problem) => this.previewLearningProblem(problem),
@@ -282,15 +229,15 @@ class App {
             setPanelOpen: (open: boolean) => this.handlePanelOpenChange(open),
             getUiMode: () => this.uiMode,
             setUiMode: (mode: 'rotate' | 'cut' | 'net') => this.setUiMode(mode),
-            startNetSelection: () => this.startNetSelection(),
-            startNetUnfold: () => this.startNetUnfoldFromUi(),
-            startNetFold: () => this.startNetFoldFromUi(),
-            getNetStateName: () => this.getNetStateName(),
+            startNetSelection: () => this.net.startSelection(),
+            startNetUnfold: () => this.net.requestUnfold(),
+            startNetFold: () => this.net.requestFold(),
+            getNetStateName: () => this.objectModelManager.getNetState().state,
             getNetVisible: () => this.objectModelManager.getNetVisible(),
-            getNetStepInfo: () => this.getNetStepInfo(),
-            setNetPlaybackMode: (mode: 'auto' | 'step') => this.setNetPlaybackMode(mode),
-            stepNetForward: () => this.stepNetForward(),
-            stepNetBackward: () => this.stepNetBackward()
+            getNetStepInfo: () => this.net.getStepInfo(),
+            setNetPlaybackMode: (mode) => this.net.setPlaybackMode(mode),
+            stepNetForward: () => this.net.stepForward(),
+            stepNetBackward: () => this.net.stepBackward()
         };
         initReactApp();
 
@@ -338,7 +285,7 @@ class App {
                 break;
             }
             case "NET_DERIVED_UPDATED": {
-                this.applyNetStateFromModel();
+                this.net.applyModelState();
                 break;
             }
             case "ERROR": {
@@ -413,23 +360,7 @@ class App {
         this.clearLearningLines();
         this.clearLearningPlane();
         this.clearLearningHints();
-        this.netSelectionActive = false;
-        this.netRootFaceId = null;
-        this.clearNetFaceHighlights();
-        this.resetNetStepState();
-        this.cancelNetPreCamera();
-        this.cube.setFaceOutlineVisible(false);
-        if (this.netAnimationPlayer.isPlaying()) {
-            this.netAnimationPlayer.stop();
-            this.resetNetAnimationCaches();
-        }
-        if (this.currentNetPlan) {
-            this.netFaceProgress.clear();
-            this.cube.applyNetPlan(this.currentNetPlan, 0, this.netFaceProgress);
-        }
-        this.objectModelManager.setNetVisible(false);
-        this.netManager.hide();
-        globalThis.__setNetVisible?.(false);
+        this.net.reset();
         this.selection.reset();
         this.cutter.resetInversion();
         this.cutter.reset();
@@ -441,52 +372,18 @@ class App {
             this.netManager.update([], netSolid, this.resolver);
         }
         this.isCutExecuted = false;
-        this.snappedPointInfo = null;
-        this.highlightMarker.visible = false;
+        this.clearSnap();
         this.ui.setExplanation('');
         this.cameraController.moveHome();
     }
 
     resetScene() {
-        this.whenNetFolded(() => this.finalizeResetScene());
+        this.net.whenFolded(() => this.finalizeResetScene());
     }
 
-    /**
-     * Runs the action once the net is closed, or now when no fold can precede it.
-     * A later call replaces a waiting action, so an action must contain its own reset:
-     * work done outside it would be cleared when the fold completes (#228).
-     */
-    whenNetFolded(action: () => void) {
-        this.netAfterFoldAction = action;
-        const playing = this.netAnimationPlayer.isPlaying();
-        // Only a full fold runs the waiting action; unfolding and single steps do not.
-        if (this.currentNetPlan) {
-            if (playing && this.netAnimationDirection === 'close' && !this.netStepAnimating) return;
-            if (!playing && this.objectModelManager.getNetVisible()) {
-                // A pending camera move could otherwise start another fold or unfold step.
-                this.cancelNetPreCamera();
-                this.startNetFold();
-                if (this.netAnimationPlayer.isPlaying()) return;
-            }
-        }
-        this.runNetAfterFoldAction();
-    }
-
-    /** Takes the waiting action before running it, so it can never run twice. */
-    runNetAfterFoldAction(): boolean {
-        const action = this.netAfterFoldAction;
-        this.netAfterFoldAction = null;
-        if (!action) return false;
-        action();
-        return true;
-    }
-
-    cancelNetPreCamera() {
-        this.cameraController.cancelMove();
-        if (this.netPreCameraTimeout) {
-            clearTimeout(this.netPreCameraTimeout);
-            this.netPreCameraTimeout = null;
-        }
+    clearSnap() {
+        this.highlightMarker.visible = false;
+        this.snappedPointInfo = null;
     }
 
     // Unfolding hides the cut, and the cutter keeps that state for later cuts.
@@ -664,7 +561,7 @@ class App {
             return;
         }
         const { lx, ly, lz } = size;
-        this.whenNetFolded(() => {
+        this.net.whenFolded(() => {
             const labels = labelMap === undefined ? this.currentLabelMap : labelMap;
             this.cameraController.fitDepth({ lx, ly, lz });
             // Reset first: it re-syncs the old model, which would overwrite the new cube size.
@@ -717,8 +614,8 @@ class App {
     }
 
     handleTap(e: PointerEvent) {
-        if (this.netSelectionActive) {
-            this.handleNetSelectionClick(e);
+        if (this.net.selector.isActive()) {
+            this.net.openAtPointer(e);
             return;
         }
         if (this.uiMode !== 'cut' || this.isCutExecuted || this.currentMode !== 'free') return;
@@ -757,8 +654,8 @@ class App {
     }
 
     handleMouseMove(e: MouseEvent) {
-        if (this.netSelectionActive) {
-            this.handleNetSelectionMove(e);
+        if (this.net.selector.isActive()) {
+            this.net.selector.handleMove(e);
             return;
         }
         this.selection.clearPreview();
@@ -877,45 +774,14 @@ class App {
         globalThis.__setUiMode?.(mode);
         globalThis.__setSidePanelUiMode?.(mode);
         if (mode === 'net') {
-            this.setNetPlaybackMode('auto');
+            this.net.setPlaybackMode('auto');
             this.ui.showMessage("基準面を選ぶボタンを押して、図形を展開する基準面を選択してね", "info");
-        } else if (this.netSelectionActive) {
-            this.cancelNetBaseSelection();
+        } else if (this.net.selector.isActive()) {
+            this.net.selector.cancel();
         }
         this.cameraController.setRotateEnabled(mode !== 'cut');
     }
 
-    startNetSelection() {
-        if (this.objectModelManager.getNetVisible()) return;
-        if (this.netSelectionActive) return;
-        this.startNetBaseSelection();
-    }
-
-    startNetUnfoldFromUi() {
-        if (this.netPlaybackMode !== 'auto') return;
-        if (!this.objectModelManager.getNetVisible()) return;
-        if (this.netAnimationPlayer.isPlaying() || this.cameraController.isMoving()) return;
-        this.startNetUnfold();
-    }
-
-    startNetFoldFromUi() {
-        if (!this.objectModelManager.getNetVisible()) return;
-        if (this.netAnimationPlayer.isPlaying()) return;
-        if (this.netPlaybackMode === 'step') {
-            if (this.netStepIndex > 0) {
-                this.stepNetBackward();
-                return;
-            }
-            this.exitNetStepMode();
-            return;
-        }
-        this.startNetFoldWithPreCamera();
-    }
-
-    getNetStateName() {
-        return this.objectModelManager.getNetState().state;
-    }
-    
     handleModeChange(mode: string) {
         this.currentMode = mode;
         globalThis.__setReactMode?.(mode);
@@ -925,7 +791,7 @@ class App {
     }
 
     handlePresetChange(name: string) {
-        this.whenNetFolded(() => {
+        this.net.whenFolded(() => {
             this.finalizeResetScene();
             this.presetManager.applyPreset(name);
             this.executeCut();
@@ -1235,877 +1101,11 @@ class App {
         this.ui.showMessage('ユーザープリセットを削除しました。', 'success');
     }
 
-    resetNetAnimationCaches() {
-        this.netFaceProgress.clear();
-        this.netCameraStarts.clear();
-        this.netCameraEnds.clear();
-    }
-
-    dispatchNetAnimation(
-        stepId: string,
-        action: string,
-        targets: any,
-        params: any,
-        progress: number,
-        easedProgress: number,
-        _elapsedSeconds: number,
-        _durationSeconds: number
-    ) {
-        if (!this.currentNetPlan) return;
-        switch (action) {
-            case 'rotateFace': {
-                const faceId = params && typeof params.faceId === 'string'
-                    ? params.faceId
-                    : (targets && targets.type === 'netFaces' && Array.isArray(targets.ids) ? targets.ids[0] : null);
-                if (!faceId) return;
-                const effective = this.netAnimationDirection === 'open' ? easedProgress : 1 - easedProgress;
-                this.netFaceProgress.set(faceId, effective);
-                this.cube.applyNetPlan(this.currentNetPlan, 0, this.netFaceProgress);
-                return;
-            }
-            case 'moveCamera': {
-                if (!params || !params.position || !params.lookAt) return;
-                let start = this.netCameraStarts.get(stepId);
-                if (!start) {
-                    start = {
-                        position: this.camera.position.clone(),
-                        target: this.controls.target.clone()
-                    };
-                    this.netCameraStarts.set(stepId, start);
-                }
-                let end = this.netCameraEnds.get(stepId);
-                if (!end) {
-                    end = {
-                        position: new THREE.Vector3(params.position.x, params.position.y, params.position.z),
-                        target: new THREE.Vector3(params.lookAt.x, params.lookAt.y, params.lookAt.z)
-                    };
-                    this.netCameraEnds.set(stepId, end);
-                }
-                const t = Math.max(0, Math.min(1, progress));
-                this.camera.position.lerpVectors(start.position, end.position, t);
-                this.controls.target.lerpVectors(start.target, end.target, t);
-                this.camera.lookAt(this.controls.target);
-                return;
-            }
-            case 'setVisibility': {
-                if (params && typeof params.visible === 'boolean') {
-                    this.objectModelManager.setNetVisible(params.visible);
-                }
-                return;
-            }
-            default:
-                return;
-        }
-    }
-
-    buildNetAnimationSpec() {
-        if (!this.currentNetPlan) return null;
-        const cameraPosition = { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z };
-        const cameraTarget = { x: this.controls.target.x, y: this.controls.target.y, z: this.controls.target.z };
-        return this.netManager.buildUnfoldAnimationSpec(this.currentNetPlan, {
-            startAtSec: 0,
-            faceDurationSec: NET_FACE_DURATION_SEC,
-            staggerSec: NET_FACE_STAGGER_SEC,
-            cameraStartAtSec: 0,
-            cameraDurationSec: 0.01,
-            cameraPosition,
-            cameraTarget
-        });
-    }
-
-    getNetStepFaces() {
-        if (!this.currentNetPlan) return [];
-        const root = this.currentNetPlan.rootFaceId;
-        const hingeChildren = new Set(this.currentNetPlan.hinges.map(hinge => hinge.childFaceId));
-        return this.currentNetPlan.faceOrder.filter(faceId => faceId !== root && hingeChildren.has(faceId));
-    }
-
-    getNetStepCount() {
-        return this.getNetStepFaces().length;
-    }
-
-    getNetStepProgress(stepIndex = this.netStepIndex) {
-        const stepCount = this.getNetStepCount();
-        if (stepCount <= 0) return 0;
-        return Math.max(0, Math.min(1, stepIndex / stepCount));
-    }
-
-    getNetStepStateName(stepIndex = this.netStepIndex) {
-        const stepCount = this.getNetStepCount();
-        if (stepIndex <= 0) return 'closed' as const;
-        if (stepIndex >= stepCount) return 'open' as const;
-        return 'open' as const;
-    }
-
-    getNetStepInfo() {
-        const state = this.objectModelManager.getNetState();
-        const mode = state.playbackMode || this.netPlaybackMode;
-        const stepIndex = Number.isFinite(state.stepIndex) ? state.stepIndex : this.netStepIndex;
-        return {
-            mode,
-            stepIndex,
-            stepCount: this.getNetStepCount(),
-            isPlaying: this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()
-        };
-    }
-
-    updateNetStepUi() {
-        globalThis.__setNetStepState?.(this.getNetStepInfo());
-    }
-
-    updateNetPlaybackState(partial: {
-        playbackMode?: ObjectNetState['playbackMode'];
-        stepIndex?: number;
-        state?: ObjectNetState['state'];
-        progress?: number;
-        applyStepState?: boolean;
-        syncNetState?: boolean;
-    } = {}) {
-        const shouldSync = partial.syncNetState !== false;
-        const hasPlaybackMode = partial.playbackMode !== undefined;
-        const hasStepIndex = Number.isFinite(partial.stepIndex as number);
-        if (hasPlaybackMode) {
-            this.netPlaybackMode = partial.playbackMode!;
-        }
-        if (hasStepIndex) {
-            this.netStepIndex = partial.stepIndex as number;
-        }
-        if (partial.applyStepState) {
-            this.applyNetStepState(this.netStepIndex);
-        }
-        if (shouldSync && (hasPlaybackMode || hasStepIndex || partial.state !== undefined || partial.progress !== undefined)) {
-            const sync: Partial<ObjectNetState> = {};
-            if (hasPlaybackMode) sync.playbackMode = partial.playbackMode!;
-            if (hasStepIndex) sync.stepIndex = partial.stepIndex as number;
-            if (partial.state !== undefined) sync.state = partial.state;
-            if (partial.progress !== undefined) sync.progress = partial.progress;
-            this.setNetAnimationState(sync);
-        }
-        this.updateNetStepUi();
-    }
-
-    applyNetStepState(stepIndex: number) {
-        if (!this.currentNetPlan) return;
-        const faces = this.getNetStepFaces();
-        this.netFaceProgress.clear();
-        for (let i = 0; i < faces.length; i++) {
-            if (i < stepIndex) {
-                this.netFaceProgress.set(faces[i], 1);
-            }
-        }
-        this.cube.applyNetPlan(this.currentNetPlan, 0, this.netFaceProgress);
-    }
-
-    setNetPlaybackMode(mode: 'auto' | 'step') {
-        if (this.netPlaybackMode === mode) return;
-        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()) return;
-        const nextStepIndex = mode === 'auto' ? 0 : this.netStepIndex;
-        const shouldApply = mode === 'auto' && this.netStepIndex > 0;
-        this.updateNetPlaybackState({
-            playbackMode: mode,
-            stepIndex: nextStepIndex,
-            state: this.getNetStepStateName(nextStepIndex),
-            progress: this.getNetStepProgress(nextStepIndex),
-            applyStepState: shouldApply
-        });
-    }
-
-    getHingeEdgeForFace(faceId: string) {
-        if (!this.currentNetPlan) return null;
-        const hinge = this.currentNetPlan.hinges.find(entry => entry.childFaceId === faceId);
-        return hinge ? hinge.hingeEdgeId : null;
-    }
-
-    playNetStep(faceId: string, direction: 'open' | 'close', nextIndex: number) {
-        const hingeEdgeId = this.getHingeEdgeForFace(faceId);
-        if (!hingeEdgeId) return;
-        this.applyNetStepState(this.netStepIndex);
-        this.netStepAnimating = true;
-        this.netAnimationDirection = direction;
-        this.updateNetPlaybackState({
-            playbackMode: 'step',
-            stepIndex: this.netStepIndex,
-            state: direction === 'open' ? 'opening' : 'closing',
-            progress: this.getNetStepProgress(this.netStepIndex)
-        });
-        const spec = {
-            id: 'net-step',
-            version: 1,
-            timeline: [
-                {
-                    id: `net-step-${faceId}`,
-                    at: 0,
-                    duration: NET_FACE_DURATION_SEC,
-                    ease: 'easeOutCubic',
-                    action: 'rotateFace',
-                    targets: { type: 'netFaces', ids: [faceId] },
-                    params: {
-                        faceId,
-                        hingeEdgeId,
-                        angleRad: Math.PI / 2
-                    }
-                }
-            ]
-        };
-        this.netAnimationPlayer.play(spec, () => {
-            this.netStepAnimating = false;
-            this.netStepIndex = nextIndex;
-            this.applyNetStepState(nextIndex);
-            this.updateNetPlaybackState({
-                playbackMode: 'step',
-                stepIndex: nextIndex,
-                state: this.getNetStepStateName(nextIndex),
-                progress: this.getNetStepProgress(nextIndex)
-            });
-        });
-    }
-
-    stepNetForward() {
-        if (this.netPlaybackMode !== 'step') return;
-        if (!this.currentNetPlan) return;
-        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()) return;
-        const faces = this.getNetStepFaces();
-        const stepCount = faces.length;
-        if (this.netStepIndex >= stepCount) return;
-        const faceId = faces[this.netStepIndex];
-        if (!faceId) return;
-        this.playNetStep(faceId, 'open', this.netStepIndex + 1);
-    }
-
-    stepNetBackward() {
-        if (this.netPlaybackMode !== 'step') return;
-        if (!this.currentNetPlan) return;
-        if (this.netAnimationPlayer.isPlaying() || this.netStepAnimating || this.cameraController.isMoving()) return;
-        const faces = this.getNetStepFaces();
-        if (this.netStepIndex <= 0) return;
-        const faceId = faces[this.netStepIndex - 1];
-        if (!faceId) return;
-        this.playNetStep(faceId, 'close', this.netStepIndex - 1);
-    }
-
-    applyNetStateFromModel() {
-        const state = this.objectModelManager.getNetState();
-        if (!state) return;
-        const playbackUpdate: { playbackMode?: ObjectNetState['playbackMode']; stepIndex?: number } = {};
-        if (state.playbackMode) {
-            playbackUpdate.playbackMode = state.playbackMode;
-        }
-        if (Number.isFinite(state.stepIndex)) {
-            playbackUpdate.stepIndex = state.stepIndex;
-        }
-        this.updateNetPlaybackState({
-            ...playbackUpdate,
-            syncNetState: false
-        });
-    }
-
-    setNetAnimationState(partial: Partial<ObjectNetState>) {
-        this.objectModelManager.syncNetState({ animation: partial });
-    }
-
-    resetNetStepState() {
-        this.netStepIndex = 0;
-        this.netStepAnimating = false;
-        this.netFaceProgress.clear();
-        this.updateNetPlaybackState({
-            playbackMode: this.netPlaybackMode,
-            stepIndex: 0,
-            state: 'closed',
-            progress: 0
-        });
-    }
-
-    startNetUnfold() {
-        if (this.netAnimationPlayer.isPlaying()) return;
-        this.cameraController.stopFocus();
-        
-        this.cube.setVisible(true); 
-        this.cutter.setVisible(false);
-        this.highlightMarker.visible = false;
-        this.snappedPointInfo = null;
-        this.clearNetSelectionHighlight();
-        this.resetNetAnimationCaches();
-        this.netAnimationDirection = 'open';
-        this.updateNetPlaybackState({
-            playbackMode: 'auto',
-            stepIndex: 0
-        });
-        const spec = this.buildNetAnimationSpec();
-        if (!spec) return;
-        this.netAnimationPlayer.play(spec, () => {
-            this.updateNetPlaybackState();
-        });
-    }
-
-    startNetFold() {
-        if (this.netAnimationPlayer.isPlaying()) return;
-        this.cameraController.stopFocus();
-        if (!this.currentNetPlan) return;
-        this.resetNetAnimationCaches();
-        this.netAnimationDirection = 'close';
-        this.currentNetPlan.faceOrder.forEach((faceId) => {
-            if (faceId === this.currentNetPlan!.rootFaceId) return;
-            this.netFaceProgress.set(faceId, 1);
-        });
-        const spec = this.buildNetAnimationSpec();
-        if (!spec) return;
-        this.netAnimationPlayer.play(spec, () => {
-            this.objectModelManager.setNetVisible(false);
-            this.netManager.hide();
-            this.clearNetSelectionHighlight();
-            this.cube.setFaceOutlineVisible(false);
-            if (this.runNetAfterFoldAction()) return;
-            this.restoreCutVisibility();
-            this.cameraController.moveHomeAfterZoom();
-            this.updateNetPlaybackState();
-        });
-    }
-
-    computeNetBounds() {
-        const meshes = Array.from(this.cube.faceMeshes.values());
-        let initialized = false;
-        const bounds = new THREE.Box3();
-        meshes.forEach((mesh) => {
-            if (!mesh.visible) return;
-            const meshBounds = new THREE.Box3().setFromObject(mesh);
-            if (!initialized) {
-                bounds.copy(meshBounds);
-                initialized = true;
-                return;
-            }
-            bounds.union(meshBounds);
-        });
-        return initialized ? bounds : null;
-    }
-
-    computeNetBoundsForProgress(faceProgress?: Map<string, number>, fallbackProgress = 0) {
-        if (!this.currentNetPlan) return null;
-        const snapshots: Array<{ mesh: THREE.Mesh; position: THREE.Vector3; quaternion: THREE.Quaternion }> = [];
-        this.cube.faceMeshes.forEach((mesh) => {
-            snapshots.push({
-                mesh,
-                position: mesh.position.clone(),
-                quaternion: mesh.quaternion.clone()
-            });
-        });
-        this.cube.applyNetPlan(this.currentNetPlan, fallbackProgress, faceProgress);
-        const bounds = this.computeNetBounds();
-        snapshots.forEach(({ mesh, position, quaternion }) => {
-            mesh.position.copy(position);
-            mesh.quaternion.copy(quaternion);
-        });
-        return bounds;
-    }
-
     handleFlipCutClick() {
         const snapIds = this.cutter.getLastSnapIds();
         if (!snapIds || snapIds.length < 3) return;
         this.cutter.setCutInverted(!this.cutter.isCutInverted(), false);
         this.cutService.executeCut({ snapIds });
-    }
-
-    getSolidCenter() {
-        const solid = this.objectModelManager.getActiveSolid();
-        if (!solid) return new THREE.Vector3();
-        const vertices = Object.keys(solid.vertices);
-        if (vertices.length === 0) return new THREE.Vector3();
-        const center = new THREE.Vector3();
-        let count = 0;
-        vertices.forEach((vertexId) => {
-            const pos = this.resolver.resolveVertex(vertexId);
-            if (!pos) return;
-            center.add(pos);
-            count += 1;
-        });
-        if (count === 0) return new THREE.Vector3();
-        return center.divideScalar(count);
-    }
-
-    getFaceNormalOutward(faceId: string) {
-        const face = this.resolver.resolveFace(faceId);
-        const center = this.resolver.resolveFaceCenter(faceId);
-        if (!face) return null;
-        let normal = face.normal.clone().normalize();
-        if (center) {
-            const outward = center.clone().sub(this.getSolidCenter());
-            if (normal.dot(outward) < 0) {
-                normal.negate();
-            }
-        }
-        return normal;
-    }
-
-    updateNetCameraFrameFromView(center: THREE.Vector3, normal: THREE.Vector3, cameraPos?: THREE.Vector3) {
-        const origin = cameraPos ? cameraPos : this.camera.position;
-        const viewDir = origin.clone().sub(center);
-        const projected = viewDir.clone().sub(normal.clone().multiplyScalar(viewDir.dot(normal)));
-        let front = projected;
-        if (front.lengthSq() < 1e-4) {
-            front = this.netCameraBasisU.clone();
-        }
-        front.normalize();
-        const right = new THREE.Vector3().crossVectors(front, normal).normalize();
-        const orthoFront = new THREE.Vector3().crossVectors(normal, right).normalize();
-        this.netCameraFrontDir.copy(orthoFront);
-        this.netCameraRightDir.copy(right);
-    }
-
-    getReferenceFaceFrame() {
-        const refFace = this.resolver.resolveFace('F:0-3-2-1');
-        if (!refFace) return null;
-        return {
-            normal: refFace.normal.clone().normalize(),
-            basisU: refFace.basisU.clone().normalize(),
-        };
-    }
-
-    getReferenceNetFrame() {
-        const bottomNormal = this.getFaceNormalOutward('F:0-3-2-1');
-        const frontNormal = this.getFaceNormalOutward('F:0-4-5-1');
-        if (!bottomNormal || !frontNormal) return null;
-        const frontProj = frontNormal.clone().sub(bottomNormal.clone().multiplyScalar(frontNormal.dot(bottomNormal)));
-        const basisU = frontProj.lengthSq() > 1e-6
-            ? frontProj.normalize()
-            : new THREE.Vector3(1, 0, 0);
-        return {
-            normal: bottomNormal,
-            basisU
-        };
-    }
-
-    pickFrontFaceId(rootFaceId: string) {
-        const activeSolid = this.objectModelManager.getActiveSolid();
-        if (!activeSolid) return null;
-        const adjacency = this.objectModelManager.getActiveTopologyIndex()?.faceAdjacency;
-        const candidates = adjacency?.[rootFaceId]
-            ? [...adjacency[rootFaceId]]
-            : Object.keys(activeSolid.faces).filter((id) => id !== rootFaceId);
-        if (candidates.length === 0) return null;
-        const cameraDir = this.camera.position.clone().sub(this.controls.target).normalize();
-        let bestId: string | null = null;
-        let bestScore = -Infinity;
-        candidates.forEach((faceId) => {
-            const normal = this.getFaceNormalOutward(faceId);
-            if (!normal) return;
-            const score = normal.dot(cameraDir);
-            if (score > bestScore) {
-                bestScore = score;
-                bestId = faceId;
-            }
-        });
-        return bestId;
-    }
-
-    computeFaceAlignmentRotation({
-        sourceNormal,
-        sourceBasisU,
-        targetNormal,
-        targetBasisU
-    }: {
-        sourceNormal: THREE.Vector3;
-        sourceBasisU: THREE.Vector3;
-        targetNormal: THREE.Vector3;
-        targetBasisU: THREE.Vector3;
-    }) {
-        const n1 = sourceNormal.clone().normalize();
-        const n2 = targetNormal.clone().normalize();
-        const q1 = new THREE.Quaternion().setFromUnitVectors(n1, n2);
-        const u1 = sourceBasisU.clone().applyQuaternion(q1);
-        const u1proj = u1.clone().sub(n2.clone().multiplyScalar(u1.dot(n2))).normalize();
-        const u2proj = targetBasisU.clone().sub(n2.clone().multiplyScalar(targetBasisU.dot(n2))).normalize();
-        let angle = 0;
-        if (u1proj.lengthSq() > 1e-6 && u2proj.lengthSq() > 1e-6) {
-            const cross = new THREE.Vector3().crossVectors(u1proj, u2proj);
-            const sin = n2.dot(cross);
-            const cos = u1proj.dot(u2proj);
-            angle = Math.atan2(sin, cos);
-        }
-        const q2 = new THREE.Quaternion().setFromAxisAngle(n2, angle);
-        return q2.multiply(q1);
-    }
-
-    getNetCameraPose() {
-        if (!this.currentNetPlan) return null;
-        const rootFaceId = this.currentNetPlan.rootFaceId;
-        const faceInfo = this.resolver.resolveFace(rootFaceId);
-        const center = this.resolver.resolveFaceCenter(rootFaceId);
-        if (!faceInfo || !center) return null;
-        this.netCameraCenter.copy(center);
-        this.netCameraNormal.copy(faceInfo.normal).normalize();
-        this.netCameraBasisU.copy(faceInfo.basisU).normalize();
-        this.netCameraBasisV.copy(faceInfo.basisV).normalize();
-
-        const solidCenter = this.getSolidCenter();
-        const outward = this.netCameraCenter.clone().sub(solidCenter);
-        if (this.netCameraNormal.dot(outward) < 0) {
-            this.netCameraNormal.negate();
-        }
-
-        let basisU = this.netCameraBasisU.clone();
-        if (Math.abs(this.netCameraNormal.dot(basisU)) > 0.98) {
-            basisU = this.netCameraBasisV.clone();
-        }
-        let basisV = new THREE.Vector3().crossVectors(this.netCameraNormal, basisU).normalize();
-        basisU = new THREE.Vector3().crossVectors(basisV, this.netCameraNormal).normalize();
-        this.netCameraBasisU.copy(basisU);
-        this.netCameraBasisV.copy(basisV);
-
-        if (this.netCameraFrontDir.lengthSq() < 1e-4 || this.netCameraRightDir.lengthSq() < 1e-4) {
-            this.netCameraFrontDir.copy(this.netCameraBasisV);
-            this.netCameraRightDir.copy(this.netCameraBasisU);
-        }
-
-        const distance = this.cube.size * 3;
-        this.netCameraObliquePosition
-            .copy(this.netCameraCenter)
-            .addScaledVector(this.netCameraRightDir, distance * 0.35)
-            .addScaledVector(this.netCameraFrontDir, distance * 0.45)
-            .addScaledVector(this.netCameraNormal, distance * 0.9);
-        this.netCameraTopPosition
-            .copy(this.netCameraCenter)
-            .addScaledVector(this.netCameraNormal, distance);
-        this.netCameraObliqueUp.copy(this.netCameraNormal);
-        this.netCameraTopUp.copy(this.netCameraFrontDir);
-        return {
-            center: this.netCameraCenter,
-            topPosition: this.netCameraTopPosition,
-            obliquePosition: this.netCameraObliquePosition,
-            obliqueUp: this.netCameraObliqueUp,
-            topUp: this.netCameraTopUp
-        };
-    }
-
-    positionCameraForNetOblique() {
-        const pose = this.getNetCameraPose();
-        if (!pose) return;
-        this.camera.position.copy(pose.obliquePosition);
-        this.controls.target.copy(pose.center);
-        this.camera.up.copy(pose.obliqueUp);
-        this.camera.lookAt(this.controls.target);
-        this.camera.updateProjectionMatrix();
-    }
-
-    setNetFaceHighlight(faceId: string, kind: 'hover' | 'selected' | 'none') {
-        const mesh = this.cube.faceMeshes.get(faceId);
-        if (!mesh) return;
-        const material = mesh.material;
-        if (!(material instanceof THREE.MeshBasicMaterial)) return;
-        if (kind === 'none') {
-            const display = this.objectModelManager.getDisplayState();
-            this.cube.setFaceColorTheme(display.faceColorTheme || 'blue');
-            this.cube.resetFaceColor(faceId);
-            return;
-        }
-        material.color.setHex(0xffcc55);
-    }
-
-    clearNetHoverHighlight() {
-        if (!this.netHoverFaceId) return;
-        if (this.netHoverFaceId !== this.netSelectedFaceId) {
-            this.setNetFaceHighlight(this.netHoverFaceId, 'none');
-        }
-        this.netHoverFaceId = null;
-    }
-
-    clearNetSelectionHighlight() {
-        if (!this.netSelectedFaceId) return;
-        this.setNetFaceHighlight(this.netSelectedFaceId, 'none');
-        this.netSelectedFaceId = null;
-    }
-
-    clearNetFaceHighlights() {
-        this.clearNetHoverHighlight();
-        this.clearNetSelectionHighlight();
-    }
-
-    showNetSelectionMessage(key: NetSelectionMessageKey) {
-        this.ui.showMessage(NET_SELECTION_MESSAGES[key], "info");
-    }
-
-    startNetBaseSelection() {
-        this.netSelectionActive = true;
-        this.netRootFaceId = null;
-        this.clearNetFaceHighlights();
-        this.cube.setFaceOutlineVisible(true);
-        this.highlightMarker.visible = false;
-        this.snappedPointInfo = null;
-        document.body.style.cursor = 'pointer';
-        this.showNetSelectionMessage('selectPrompt');
-    }
-
-    cancelNetBaseSelection() {
-        this.netSelectionActive = false;
-        this.netRootFaceId = null;
-        this.clearNetFaceHighlights();
-        if (!this.objectModelManager.getNetVisible()) {
-            this.cube.setFaceOutlineVisible(false);
-        }
-        this.showNetSelectionMessage('cancel');
-        document.body.style.cursor = 'auto';
-    }
-
-    pickNetFaceIdFromEvent(e: MouseEvent): string | null {
-        const faces = Array.from(this.cube.faceMeshes.values());
-        const intersects = this.cameraController.intersect(e, faces);
-        if (intersects.length === 0) return null;
-        const candidates = intersects.filter(entry => !(entry.object.userData && entry.object.userData.isCutFace));
-        if (candidates.length === 0) return null;
-        const cameraDir = this.camera.position.clone().sub(this.controls.target).normalize();
-        let bestFront = candidates[0];
-        let bestAny = candidates[0];
-        let bestFrontDistance = Number.POSITIVE_INFINITY;
-        let bestAnyDistance = bestAny.distance;
-        candidates.forEach((entry) => {
-            if (entry.distance < bestAnyDistance) {
-                bestAnyDistance = entry.distance;
-                bestAny = entry;
-            }
-            const faceId = entry.object.userData ? entry.object.userData.faceId : null;
-            if (!faceId) return;
-            const normal = this.getFaceNormalOutward(faceId);
-            if (!normal) return;
-            if (normal.dot(cameraDir) <= 0) return;
-            if (entry.distance < bestFrontDistance) {
-                bestFrontDistance = entry.distance;
-                bestFront = entry;
-            }
-        });
-        const target = bestFrontDistance < Number.POSITIVE_INFINITY ? bestFront.object : bestAny.object;
-        const faceId = target.userData ? target.userData.faceId : null;
-        return typeof faceId === 'string' ? faceId : null;
-    }
-
-    handleNetSelectionMove(e: MouseEvent) {
-        const faceId = this.pickNetFaceIdFromEvent(e);
-        if (faceId === this.netHoverFaceId) return;
-        this.clearNetHoverHighlight();
-        this.netHoverFaceId = faceId;
-        if (this.netHoverFaceId && this.netHoverFaceId !== this.netSelectedFaceId) {
-            this.setNetFaceHighlight(this.netHoverFaceId, 'hover');
-        }
-        document.body.style.cursor = faceId ? 'pointer' : 'auto';
-    }
-
-    openNetWithRoot(rootFaceId: string) {
-        this.netSelectionActive = false;
-        this.netRootFaceId = rootFaceId;
-        this.debugNetLogDone = false;
-        this.clearNetHoverHighlight();
-        this.netSelectedFaceId = rootFaceId;
-        this.setNetFaceHighlight(rootFaceId, 'selected');
-        this.cube.setFaceOutlineVisible(true);
-        this.objectModelManager.setNetVisible(true);
-        globalThis.__setNetVisible?.(true);
-        const model = this.objectModelManager.getModel();
-        const activeSolid = this.objectModelManager.getActiveSolid();
-        if (model && activeSolid) {
-            const cutFaceIds = Object.entries(this.objectModelManager.getActiveFacePresentation())
-                .filter(([, pres]) => pres && pres.isCutFace)
-                .map(([faceId]) => faceId);
-            this.currentNetPlan = this.netManager.generateNetPlan(activeSolid, {
-                rootFaceId,
-                topologyIndex: this.objectModelManager.getActiveTopologyIndex() || undefined,
-                faceAdjacency: model.derived.cut?.faceAdjacency,
-                vertexSnapMap: model.derived.cut?.vertexSnapMap,
-                excludeFaceIds: cutFaceIds
-            });
-        }
-        this.updateNetPlaybackState();
-        const faceInfo = this.resolver.resolveFace(rootFaceId);
-        const faceCenter = this.resolver.resolveFaceCenter(rootFaceId);
-        const solidCenter = this.getSolidCenter();
-        let targetCameraPos = this.cameraController.getHomePosition();
-        let targetCameraUp = new THREE.Vector3(0, 1, 0);
-        if (faceInfo && faceCenter) {
-            const ref = this.getReferenceNetFrame();
-            const frontFaceId = this.pickFrontFaceId(rootFaceId);
-            const frontNormal = frontFaceId ? this.getFaceNormalOutward(frontFaceId) : null;
-            let sourceNormal = faceInfo.normal.clone().normalize();
-            const outward = faceCenter.clone().sub(solidCenter);
-            if (sourceNormal.dot(outward) < 0) {
-                sourceNormal.negate();
-            }
-            let sourceBasisU = faceInfo.basisU.clone().normalize();
-            if (frontNormal && ref) {
-                const projected = frontNormal.clone().sub(sourceNormal.clone().multiplyScalar(frontNormal.dot(sourceNormal)));
-                if (projected.lengthSq() > 1e-6) {
-                    sourceBasisU = projected.normalize();
-                }
-            }
-            if (ref) {
-                const rotation = this.computeFaceAlignmentRotation({
-                    sourceNormal,
-                    sourceBasisU,
-                    targetNormal: ref.normal,
-                    targetBasisU: ref.basisU
-                });
-                const inverse = rotation.clone().invert();
-                const offset = this.cameraController.getHomePosition().sub(solidCenter).applyQuaternion(inverse);
-                targetCameraPos = solidCenter.clone().add(offset);
-                targetCameraUp = new THREE.Vector3(0, 1, 0).applyQuaternion(inverse);
-                this.updateNetCameraFrameFromView(faceCenter, sourceNormal, targetCameraPos);
-            }
-        }
-        this.netManager.show();
-        const pose = this.getNetCameraPose();
-        if (!pose) {
-            this.positionCameraForNetOblique();
-            this.startNetUnfold();
-            return;
-        }
-        const openProgress = new Map<string, number>();
-        if (this.currentNetPlan) {
-            this.currentNetPlan.faceOrder.forEach((faceId) => {
-                if (faceId === this.currentNetPlan!.rootFaceId) return;
-                openProgress.set(faceId, 1);
-            });
-        }
-        const openBounds = this.computeNetBoundsForProgress(openProgress, 0);
-        const targetZoom = openBounds
-            ? this.cameraController.zoomForBounds(openBounds, { position: targetCameraPos, target: pose.center, up: targetCameraUp })
-            : this.camera.zoom;
-        const view = { position: targetCameraPos, target: pose.center.clone(), up: targetCameraUp };
-        this.cameraController.moveTo({
-            ...view,
-            zoom: this.camera.zoom,
-            onComplete: () => {
-                this.cameraController.moveTo({
-                    ...view,
-                    zoom: targetZoom,
-                    onComplete: () => {
-                        if (this.netPreCameraTimeout) {
-                            clearTimeout(this.netPreCameraTimeout);
-                        }
-                        this.netPreCameraTimeout = setTimeout(() => {
-                            const netSolid = this.objectModelManager.getNetDisplaySolid();
-                            if (netSolid) {
-                                this.netManager.update(this.objectModelManager.getCutSegments(), netSolid, this.resolver);
-                            }
-                            this.updateNetPlaybackState({
-                                playbackMode: this.netPlaybackMode,
-                                stepIndex: 0,
-                                state: 'closed',
-                                progress: 0,
-                                applyStepState: this.netPlaybackMode === 'step'
-                            });
-                            this.clearNetSelectionHighlight();
-                        }, 1500);
-                    }
-                });
-            }
-        });
-    }
-
-    handleNetSelectionClick(e: MouseEvent) {
-        if (this.netAnimationPlayer.isPlaying() || this.cameraController.isMoving()) return;
-        const faceId = this.pickNetFaceIdFromEvent(e);
-        if (!faceId) return;
-        this.openNetWithRoot(faceId);
-    }
-
-    handleToggleNetClick() {
-        const wasVisible = this.objectModelManager.getNetVisible();
-        if (this.netAnimationPlayer.isPlaying()) return;
-        if (!wasVisible) {
-            if (this.netSelectionActive) {
-                this.cancelNetBaseSelection();
-                return;
-            }
-            this.startNetBaseSelection();
-            return;
-        }
-        if (this.netPlaybackMode === 'step') {
-            if (this.netStepIndex > 0) {
-                this.stepNetBackward();
-                return;
-            }
-            globalThis.__setNetVisible?.(false);
-            this.exitNetStepMode();
-            this.netRootFaceId = null;
-            return;
-        }
-        globalThis.__setNetVisible?.(false);
-        this.startNetFoldWithPreCamera();
-        this.netRootFaceId = null;
-    }
-
-    exitNetStepMode() {
-        if (this.netAnimationPlayer.isPlaying()) {
-            this.netAnimationPlayer.stop();
-        }
-        this.netStepAnimating = false;
-        this.netSelectionActive = false;
-        this.netRootFaceId = null;
-        this.netSelectedFaceId = null;
-        this.clearNetSelectionHighlight();
-        this.netFaceProgress.clear();
-        if (this.currentNetPlan) {
-            this.cube.applyNetPlan(this.currentNetPlan, 0, this.netFaceProgress);
-        }
-        this.objectModelManager.setNetVisible(false);
-        this.netManager.hide();
-        this.cube.setFaceOutlineVisible(false);
-        this.resetNetStepState();
-        this.cameraController.moveHome();
-    }
-
-    startNetFoldWithPreCamera() {
-        if (this.netAnimationPlayer.isPlaying() || this.cameraController.isMoving()) return;
-        const rootFaceId = this.netRootFaceId || this.netSelectedFaceId;
-        if (!rootFaceId) {
-            this.startNetFold();
-            return;
-        }
-        this.debugNetLogDone = false;
-        const faceInfo = this.resolver.resolveFace(rootFaceId);
-        const faceCenter = this.resolver.resolveFaceCenter(rootFaceId);
-        const solidCenter = this.getSolidCenter();
-        let targetCameraPos = this.cameraController.getHomePosition();
-        let targetCameraUp = new THREE.Vector3(0, 1, 0);
-        if (faceInfo && faceCenter) {
-            const ref = this.getReferenceNetFrame();
-            const frontFaceId = this.pickFrontFaceId(rootFaceId);
-            const frontNormal = frontFaceId ? this.getFaceNormalOutward(frontFaceId) : null;
-            let sourceNormal = faceInfo.normal.clone().normalize();
-            const outward = faceCenter.clone().sub(solidCenter);
-            if (sourceNormal.dot(outward) < 0) {
-                sourceNormal.negate();
-            }
-            let sourceBasisU = faceInfo.basisU.clone().normalize();
-            if (frontNormal && ref) {
-                const projected = frontNormal.clone().sub(sourceNormal.clone().multiplyScalar(frontNormal.dot(sourceNormal)));
-                if (projected.lengthSq() > 1e-6) {
-                    sourceBasisU = projected.normalize();
-                }
-            }
-            if (ref) {
-                const rotation = this.computeFaceAlignmentRotation({
-                    sourceNormal,
-                    sourceBasisU,
-                    targetNormal: ref.normal,
-                    targetBasisU: ref.basisU
-                });
-                const inverse = rotation.clone().invert();
-                const offset = this.cameraController.getHomePosition().sub(solidCenter).applyQuaternion(inverse);
-                targetCameraPos = solidCenter.clone().add(offset);
-                targetCameraUp = new THREE.Vector3(0, 1, 0).applyQuaternion(inverse);
-                this.updateNetCameraFrameFromView(faceCenter, sourceNormal, targetCameraPos);
-            }
-        }
-        const pose = this.getNetCameraPose();
-        if (!pose) {
-            this.startNetFold();
-            return;
-        }
-        this.cameraController.moveTo({
-            position: targetCameraPos,
-            target: pose.center,
-            up: targetCameraUp,
-            zoom: this.camera.zoom,
-            onComplete: () => {
-                this.startNetFold();
-            }
-        });
     }
 
     // --- Animation Loop ---
@@ -2138,7 +1138,7 @@ class App {
             if (model) {
                 const faceIds = ['F:2-3-7-6', 'F:0-3-7-4', 'F:0-1-2-3'];
                 faceIds.forEach((faceId) => {
-                    const normal = this.getFaceNormalOutward(faceId);
+                    const normal = getOutwardFaceNormal(this.solidGeometry, faceId);
                     const center = this.resolver.resolveFaceCenter(faceId);
                     if (!normal || !center) return;
                     const toLight = this.mainLight.position.clone().sub(center).normalize();
@@ -2156,7 +1156,7 @@ class App {
         if (this.cube.faceOutlineVisible) {
             const cameraDir = this.camera.position.clone().sub(this.controls.target).normalize();
             this.cube.faceOutlines.forEach((outline, faceId) => {
-                const normal = this.getFaceNormalOutward(faceId);
+                const normal = getOutwardFaceNormal(this.solidGeometry, faceId);
                 if (!normal) return;
                 const isFront = normal.dot(cameraDir) > 0;
                 outline.visible = this.cube.faceOutlineVisible && isFront;
@@ -2166,11 +1166,12 @@ class App {
                 }
             });
         }
-        if (debugEnabled && !this.debugNetLogDone && this.netRootFaceId) {
-            const mesh = this.cube.faceMeshes.get(this.netRootFaceId);
+        const netRootFaceId = this.net.selector.getRootFaceId();
+        if (debugEnabled && !this.debugNetLogDone && netRootFaceId) {
+            const mesh = this.cube.faceMeshes.get(netRootFaceId);
             if (mesh) {
                 console.info('[debug] netRoot', JSON.stringify({
-                    faceId: this.netRootFaceId,
+                    faceId: netRootFaceId,
                     position: mesh.position.toArray(),
                     quaternion: [mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w]
                 }));
@@ -2192,9 +1193,7 @@ class App {
             }
         }
         
-        // A full fold requested between steps reports no change of its own, so the step controls
-        // would stay enabled while it plays.
-        if (this.objectModelManager.getNetState().state !== 'closed') this.updateNetStepUi();
+        this.net.update();
         this.cameraController.update();
         this.renderer.render(this.scene, this.camera);
     }
