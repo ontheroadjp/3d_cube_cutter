@@ -1,3 +1,4 @@
+import type {} from './engineApi.js'; // Declares the callbacks that React registers on globalThis.
 import type { DisplayState } from './types.js';
 
 /** Holds the display state and updates the page parts that React does not own. */

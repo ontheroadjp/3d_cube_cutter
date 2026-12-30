@@ -1,85 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { DisplayState, LearningProblem, UserPresetState, Preset, UserPresetForm } from '../types.js';
-
-// --- Global Engine Type (from main.ts) ---
-type Engine = {
-  getDisplayState?: () => DisplayState;
-  setDisplayState?: (display: DisplayState) => void;
-  getPresets?: () => Preset[];
-  applyPreset?: (name: string) => void;
-  setMode?: (mode: string) => void;
-  flipCut?: () => void;
-  toggleNet?: () => void;
-  resetScene?: () => void;
-  applyLearningProblem?: (problem: LearningProblem | string[]) => void;
-  previewLearningProblem?: (problem: LearningProblem | string[]) => void;
-  startLearningSolution?: (problem: LearningProblem | string[]) => { totalSteps: number } | void;
-  advanceLearningStep?: () => Promise<{ done?: boolean; stepIndex?: number; totalSteps?: number; instruction?: string; reason?: string } | void> | void;
-  getUserPresetForm?: () => UserPresetForm;
-  listUserPresets?: () => UserPresetState[];
-  isUserPresetStorageEnabled?: () => boolean;
-  saveUserPreset?: (form: UserPresetForm) => Promise<void> | void;
-  cancelUserPresetEdit?: () => void;
-  applyUserPreset?: (id: string) => void;
-  editUserPreset?: (id: string) => void;
-  deleteUserPreset?: (id: string) => void;
-  configureVertexLabels?: (labels: string[]) => void;
-  getVertexLabelMap?: () => Record<string, string> | null;
-  configureCube?: (lx: number, ly: number, lz: number) => void;
-  getCubeSize?: () => { lx: number; ly: number; lz: number };
-  setPanelOpen?: (open: boolean) => void;
-  getUiMode?: () => 'rotate' | 'cut' | 'net';
-  setUiMode?: (mode: 'rotate' | 'cut' | 'net') => void;
-  startNetSelection?: () => void;
-  startNetUnfold?: () => void;
-  startNetFold?: () => void;
-  getNetStateName?: () => string;
-  getNetVisible?: () => boolean;
-  getNetStepInfo?: () => {
-    mode: 'auto' | 'step';
-    stepIndex: number;
-    stepCount: number;
-    isPlaying: boolean;
-  };
-  setNetPlaybackMode?: (mode: 'auto' | 'step') => void;
-  stepNetForward?: () => void;
-  stepNetBackward?: () => void;
-};
-
-// Removed duplicate declare global for __engine
-// declare global {
-//   var __engine: Engine | undefined;
-//   var __setReactSettingsVisible: ((visible: boolean) => void) | undefined;
-//   var __setReactMode: ((mode: string) => void) | undefined;
-//   var __setDisplayState: ((display: DisplayState | null) => void) | undefined;
-// }
-
-// The reactApp.ts still needs to define the global for __engine
-// but other __setReact* global declarations are specific to side_panel.ts
-declare global {
-  var __setReactMode: ((mode: string) => void) | undefined;
-  var __setDisplayState: ((display: DisplayState | null) => void) | undefined;
-  var __setNetVisible: ((visible: boolean) => void) | undefined;
-  var __setNetStepState: ((state: NetStepState) => void) | undefined;
-  var __setSidePanelUiMode: ((mode: 'rotate' | 'cut' | 'net') => void) | undefined;
-}
-
-type NetStepState = {
-  mode: 'auto' | 'step';
-  stepIndex: number;
-  stepCount: number;
-  isPlaying: boolean;
-};
+import type { DisplayState, UserPresetState, Preset, UserPresetForm } from '../types.js';
+import { getEngine, type NetStepState, type UiMode } from '../engineApi.js';
 
 type NetPlaybackControlsProps = {
-  uiMode: 'rotate' | 'cut' | 'net';
+  uiMode: UiMode;
   netVisible: boolean;
   netStepState: NetStepState;
   netStateName: string;
   netSelectionStage: 'idle' | 'selecting' | 'selected';
   onSelectBase: () => void;
-  onToggleNet: () => void;
   onPlaybackModeChange: (enabled: boolean) => void;
   onStepForward: () => void;
   onStepBackward: () => void;
@@ -94,7 +24,6 @@ function NetPlaybackControls({
   netStateName,
   netSelectionStage,
   onSelectBase,
-  onToggleNet,
   onPlaybackModeChange,
   onStepForward,
   onStepBackward,
@@ -215,7 +144,7 @@ export function SidePanel() {
   const [activePanel, setActivePanel] = useState<string | null>(null);
   const [activeSettingsPanel, setActiveSettingsPanel] = useState<string>('display'); // 'display', 'cuboid'
   const [netVisible, setNetVisible] = useState<boolean>(false);
-  const [uiMode, setUiMode] = useState<'rotate' | 'cut' | 'net'>('rotate');
+  const [uiMode, setUiMode] = useState<UiMode>('rotate');
   const [netStepState, setNetStepState] = useState<NetStepState>({
     mode: 'auto',
     stepIndex: 0,
@@ -244,16 +173,10 @@ export function SidePanel() {
   }, []);
 
   useEffect(() => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.getNetVisible === 'function') {
-      setNetVisible(!!engine.getNetVisible());
-    }
-    if (engine && typeof engine.getUiMode === 'function') {
-      setUiMode(engine.getUiMode());
-    }
-    if (engine && typeof engine.getNetStepInfo === 'function') {
-      setNetStepState(engine.getNetStepInfo());
-    }
+    const engine = getEngine();
+    setNetVisible(engine.getNetVisible());
+    setUiMode(engine.getUiMode());
+    setNetStepState(engine.getNetStepInfo());
     globalThis.__setNetVisible = (visible: boolean) => {
       setNetVisible(!!visible);
     };
@@ -283,9 +206,7 @@ export function SidePanel() {
   }, [uiMode, netVisible, netSelectionStage]);
 
   useEffect(() => {
-    const engine = globalThis.__engine;
-    if (!engine || typeof engine.getNetStateName !== 'function') return;
-    setNetStateName(engine.getNetStateName() || 'closed');
+    setNetStateName(getEngine().getNetStateName());
   }, [netVisible, netStepState]);
 
   const handleModeChange = (mode: string) => {
@@ -293,67 +214,23 @@ export function SidePanel() {
       setCurrentMode(mode);
       setPanelOpen(false);
       setActivePanel(null);
-      if (globalThis.__engine && typeof globalThis.__engine.setMode === 'function') {
-        globalThis.__engine.setMode(mode);
-      }
+      getEngine().setMode(mode);
       return;
     }
     const nextOpen = mode === activePanel ? !panelOpen : true;
     setActivePanel(nextOpen ? mode : null);
     setPanelOpen(nextOpen);
-    if (globalThis.__engine && typeof globalThis.__engine.setMode === 'function') {
-      globalThis.__engine.setMode(nextOpen ? mode : 'free');
-    }
+    getEngine().setMode(nextOpen ? mode : 'free');
     setCurrentMode(nextOpen ? mode : 'free');
   };
 
   useEffect(() => {
-    if (globalThis.__engine && typeof globalThis.__engine.setPanelOpen === 'function') {
-      globalThis.__engine.setPanelOpen(panelOpen);
-    }
+    getEngine().setPanelOpen(panelOpen);
   }, [panelOpen]);
 
-  const handleNetPlaybackToggle = (enabled: boolean) => {
-    const engine = globalThis.__engine;
-    if (!engine || typeof engine.setNetPlaybackMode !== 'function') return;
-    const nextMode = enabled ? 'auto' : 'step';
-    engine.setNetPlaybackMode(nextMode);
-  };
-
-  const handleNetStepForward = () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.stepNetForward === 'function') {
-      engine.stepNetForward();
-    }
-  };
-
-  const handleNetStepBackward = () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.stepNetBackward === 'function') {
-      engine.stepNetBackward();
-    }
-  };
-
   const handleNetSelectionStart = () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.startNetSelection === 'function') {
-      setNetSelectionStage('selecting');
-      engine.startNetSelection();
-    }
-  };
-
-  const handleNetUnfoldStart = () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.startNetUnfold === 'function') {
-      engine.startNetUnfold();
-    }
-  };
-
-  const handleNetFoldStart = () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.startNetFold === 'function') {
-      engine.startNetFold();
-    }
+    setNetSelectionStage('selecting');
+    getEngine().startNetSelection();
   };
 
   return React.createElement(
@@ -405,20 +282,20 @@ export function SidePanel() {
       'div',
       { className: 'd-flex flex-column gap-3 mt-auto' }, // mt-auto pushes these to the bottom
       React.createElement(ActionButton, {
-        onClick: () => globalThis.__engine?.flipCut?.(),
+        onClick: () => getEngine().flipCut(),
         icon: 'repeat',
         title: '切り取り反転',
         variant: 'soft'
       }),
       React.createElement(ActionButton, {
-        onClick: () => globalThis.__engine?.toggleNet?.(),
+        onClick: () => getEngine().toggleNet(),
         icon: 'grid',
         title: '展開図',
         variant: 'soft',
         isActive: netVisible
       }),
       React.createElement(ActionButton, {
-        onClick: () => globalThis.__engine?.resetScene?.(),
+        onClick: () => getEngine().resetScene(),
         icon: 'reset',
         title: 'リセット',
         variant: 'danger'
@@ -462,12 +339,11 @@ export function SidePanel() {
       netStateName: netStateName,
       netSelectionStage: netSelectionStage,
       onSelectBase: handleNetSelectionStart,
-      onToggleNet: () => globalThis.__engine?.toggleNet?.(),
-      onPlaybackModeChange: handleNetPlaybackToggle,
-      onStepForward: handleNetStepForward,
-      onStepBackward: handleNetStepBackward,
-      onStartUnfold: handleNetUnfoldStart,
-      onStartFold: handleNetFoldStart
+      onPlaybackModeChange: (enabled) => getEngine().setNetPlaybackMode(enabled ? 'auto' : 'step'),
+      onStepForward: () => getEngine().stepNetForward(),
+      onStepBackward: () => getEngine().stepNetBackward(),
+      onStartUnfold: () => getEngine().startNetUnfold(),
+      onStartFold: () => getEngine().startNetFold()
     })
   );
 }
@@ -639,43 +515,23 @@ function PresetContent({ currentMode }: { currentMode: string }) {
   const [saveForm, setSaveForm] = useState<UserPresetForm>({ name: '', category: '', description: '' });
 
   const refreshUserPresets = () => {
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.listUserPresets === 'function') {
-      setUserPresets(engine.listUserPresets() || []);
-    }
-    if (engine && typeof engine.isUserPresetStorageEnabled === 'function') {
-      setStorageEnabled(!!engine.isUserPresetStorageEnabled());
-    }
+    const engine = getEngine();
+    setUserPresets(engine.listUserPresets());
+    setStorageEnabled(engine.isUserPresetStorageEnabled());
   };
 
   useEffect(() => {
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.getPresets === 'function') {
-      setPresets(engine.getPresets() || []);
-    }
+    setPresets(getEngine().getPresets());
     refreshUserPresets();
-    (globalThis as any).__refreshUserPresets = refreshUserPresets;
+    globalThis.__refreshUserPresets = refreshUserPresets;
     return () => {
-      if ((globalThis as any).__refreshUserPresets) delete (globalThis as any).__refreshUserPresets;
+      if (globalThis.__refreshUserPresets) delete globalThis.__refreshUserPresets;
     };
   }, []);
 
   const filteredPresets = category
     ? presets.filter(preset => preset.category === category)
     : presets;
-
-  const applyPreset = (name: string) => {
-    if ((globalThis as any).__engine && typeof (globalThis as any).__engine.applyPreset === 'function') {
-      (globalThis as any).__engine.applyPreset(name);
-    }
-  };
-
-  const applyUserPreset = (id: string) => {
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.applyUserPreset === 'function') {
-      engine.applyUserPreset(id);
-    }
-  };
 
   const updateSaveForm = (patch: Partial<UserPresetForm>) => setSaveForm({ ...saveForm, ...patch });
 
@@ -688,21 +544,15 @@ function PresetContent({ currentMode }: { currentMode: string }) {
 
   const saveUserPreset = async () => {
     if (!saveForm.name) return;
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.saveUserPreset === 'function') {
-      await engine.saveUserPreset(saveForm);
-      refreshUserPresets();
-      setShowSaveDialog(false);
-      setEditingId(null);
-      setSaveForm({ name: '', category: '', description: '' });
-    }
+    await getEngine().saveUserPreset(saveForm);
+    refreshUserPresets();
+    setShowSaveDialog(false);
+    setEditingId(null);
+    setSaveForm({ name: '', category: '', description: '' });
   };
 
   const editUserPreset = (id: string) => {
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.editUserPreset === 'function') {
-      engine.editUserPreset(id);
-    }
+    getEngine().editUserPreset(id);
     const target = userPresets.find(p => p.id === id);
     if (target) {
       setEditingId(id);
@@ -712,25 +562,20 @@ function PresetContent({ currentMode }: { currentMode: string }) {
   };
 
   const cancelEdit = () => {
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.cancelUserPresetEdit === 'function') {
-      engine.cancelUserPresetEdit();
-    }
+    getEngine().cancelUserPresetEdit();
     setEditingId(null);
     setShowSaveDialog(false);
     setSaveForm({ name: '', category: '', description: '' });
   };
 
   const deleteUserPreset = (id: string) => {
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.deleteUserPreset === 'function') {
-      engine.deleteUserPreset(id);
-      refreshUserPresets();
-      if (editingId === id) {
-        setEditingId(null);
-        setShowSaveDialog(false);
-        setSaveForm({ name: '', category: '', description: '' });
-      }
+    // The engine refreshes the list again once the preset is gone from the storage.
+    getEngine().deleteUserPreset(id);
+    refreshUserPresets();
+    if (editingId === id) {
+      setEditingId(null);
+      setShowSaveDialog(false);
+      setSaveForm({ name: '', category: '', description: '' });
     }
   };
 
@@ -762,7 +607,7 @@ function PresetContent({ currentMode }: { currentMode: string }) {
         React.createElement('button', {
           key: preset.name,
           className: 'btn btn-outline-secondary btn-sm',
-          onClick: () => applyPreset(preset.name)
+          onClick: () => getEngine().applyPreset(preset.name)
         }, preset.name)
       ))
     ),
@@ -781,7 +626,7 @@ function PresetContent({ currentMode }: { currentMode: string }) {
             ),
             React.createElement('div', { className: 'd-flex gap-2' },
               React.createElement('button', { className: 'btn btn-outline-secondary btn-sm', onClick: () => editUserPreset(item.id) }, '編集'),
-              React.createElement('button', { className: 'btn btn-outline-primary btn-sm', onClick: () => applyUserPreset(item.id) }, '適用'),
+              React.createElement('button', { className: 'btn btn-outline-primary btn-sm', onClick: () => getEngine().applyUserPreset(item.id) }, '適用'),
               React.createElement('button', { className: 'btn btn-outline-danger btn-sm', onClick: () => deleteUserPreset(item.id) }, '削除')
             )
           )
@@ -874,14 +719,12 @@ function DisplaySettingsPanel() {
   const [showModal, setShowModal] = useState<boolean>(false);
 
   useEffect(() => {
-    if ((globalThis as any).__engine && typeof (globalThis as any).__engine.getDisplayState === 'function') {
-      setDisplay((globalThis as any).__engine.getDisplayState());
-    }
-    (globalThis as any).__setDisplayState = (next: DisplayState | null) => {
-      setDisplay(next || null);
+    setDisplay(getEngine().getDisplayState());
+    globalThis.__setDisplayState = (next) => {
+      setDisplay(next);
     };
     return () => {
-      if ((globalThis as any).__setDisplayState) delete (globalThis as any).__setDisplayState;
+      if (globalThis.__setDisplayState) delete globalThis.__setDisplayState;
     };
   }, []);
 
@@ -889,9 +732,7 @@ function DisplaySettingsPanel() {
     if (!display) return;
     const next = { ...display, ...patch };
     setDisplay(next);
-    if ((globalThis as any).__engine && typeof (globalThis as any).__engine.setDisplayState === 'function') {
-      (globalThis as any).__engine.setDisplayState(next);
-    }
+    getEngine().setDisplayState(next);
   };
 
   if (!display) return null;
@@ -1034,18 +875,8 @@ export function VertexLabelModal({ show, onClose }: { show: boolean, onClose: ()
 
   useEffect(() => {
     if (show) {
-      const engine = (globalThis as any).__engine as Engine;
-      if (engine && typeof engine.getVertexLabelMap === 'function') {
-        const labelMap = engine.getVertexLabelMap();
-        if (labelMap) {
-          const currentLabels = Array(8).fill('').map((_, i) => labelMap[`V:${i}`] || defaultLabels[i]);
-          setLabels(currentLabels);
-        } else {
-          setLabels(defaultLabels);
-        }
-      } else {
-        setLabels(defaultLabels);
-      }
+      const labelMap = getEngine().getVertexLabelMap();
+      setLabels(defaultLabels.map((label, i) => labelMap?.[`V:${i}`] || label));
       setErrorMessage('');
     }
   }, [show]);
@@ -1066,11 +897,8 @@ export function VertexLabelModal({ show, onClose }: { show: boolean, onClose: ()
       setErrorMessage("頂点ラベルは重複できません。");
       return;
     }
-    const engine = (globalThis as any).__engine as Engine;
-    if (engine && typeof engine.configureVertexLabels === 'function') {
-      engine.configureVertexLabels(labels);
-      onClose();
-    }
+    getEngine().configureVertexLabels(labels);
+    onClose();
   };
 
   return React.createElement(
@@ -1135,19 +963,13 @@ export function CuboidSettingsPanel() {
   const [lz, setLz] = useState<number>(10);
 
   useEffect(() => {
-    if (globalThis.__engine && typeof globalThis.__engine.getCubeSize === 'function') {
-        const size = globalThis.__engine.getCubeSize();
-        setLx(size.lx);
-        setLy(size.ly);
-        setLz(size.lz);
-    }
+    const size = getEngine().getCubeSize();
+    setLx(size.lx);
+    setLy(size.ly);
+    setLz(size.lz);
   }, []);
 
-  const handleSubmit = () => {
-    if (globalThis.__engine && typeof globalThis.__engine.configureCube === 'function') {
-        globalThis.__engine.configureCube(lx, ly, lz);
-    }
-  };
+  const handleSubmit = () => getEngine().configureCube(lx, ly, lz);
 
   return React.createElement(
     'div',

@@ -433,15 +433,11 @@ class App {
                 const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
                 return tb - ta;
             });
-            if (typeof globalThis.__refreshUserPresets === 'function') {
-                globalThis.__refreshUserPresets();
-            }
+            globalThis.__refreshUserPresets?.();
         } catch (e) {
             console.warn('Failed to load user presets.', e);
             this.userPresets = [];
-            if (typeof globalThis.__refreshUserPresets === 'function') {
-                globalThis.__refreshUserPresets();
-            }
+            globalThis.__refreshUserPresets?.();
         }
     }
     
@@ -499,9 +495,7 @@ class App {
         }
         this.objectModelManager.setNetVisible(false);
         this.netManager.hide();
-        if (typeof globalThis.__setNetVisible === 'function') {
-            globalThis.__setNetVisible(false);
-        }
+        globalThis.__setNetVisible?.(false);
         this.selection.reset();
         this.cutter.resetInversion();
         this.cutter.reset();
@@ -772,9 +766,7 @@ class App {
             labelMap: state.cube?.labelMap || null,
             onApplied: () => {
                 this.applyDisplayState(state.display || {});
-                if (typeof (globalThis as any).__setDisplayState === 'function') {
-                    (globalThis as any).__setDisplayState(this.ui.getDisplayState());
-                }
+                globalThis.__setDisplayState?.(this.ui.getDisplayState());
 
                 const snapIds = state.cut && Array.isArray(state.cut.snapPoints) ? state.cut.snapPoints : [];
                 const inverted = state.cut ? !!state.cut.inverted : false;
@@ -975,12 +967,8 @@ class App {
 
     setUiMode(mode: 'rotate' | 'cut' | 'net') {
         this.uiMode = mode;
-        if (typeof (globalThis as any).__setUiMode === 'function') {
-            (globalThis as any).__setUiMode(mode);
-        }
-        if (typeof (globalThis as any).__setSidePanelUiMode === 'function') {
-            (globalThis as any).__setSidePanelUiMode(mode);
-        }
+        globalThis.__setUiMode?.(mode);
+        globalThis.__setSidePanelUiMode?.(mode);
         if (mode === 'net') {
             this.setNetPlaybackMode('auto');
             this.ui.showMessage("基準面を選ぶボタンを押して、図形を展開する基準面を選択してね", "info");
@@ -1026,9 +1014,7 @@ class App {
     
     handleModeChange(mode: string) {
         this.currentMode = mode;
-        if (typeof (globalThis as any).__setReactMode === 'function') {
-            (globalThis as any).__setReactMode(mode);
-        }
+        globalThis.__setReactMode?.(mode);
         if (mode === 'preset' || mode === 'learning') {
             this.resetScene();
         }
@@ -1465,9 +1451,7 @@ class App {
     }
 
     updateNetStepUi() {
-        if (typeof (globalThis as any).__setNetStepState === 'function') {
-            (globalThis as any).__setNetStepState(this.getNetStepInfo());
-        }
+        globalThis.__setNetStepState?.(this.getNetStepInfo());
     }
 
     updateNetPlaybackState(partial: {
@@ -2129,9 +2113,7 @@ class App {
         this.setNetFaceHighlight(rootFaceId, 'selected');
         this.cube.setFaceOutlineVisible(true);
         this.objectModelManager.setNetVisible(true);
-        if (typeof (globalThis as any).__setNetVisible === 'function') {
-            (globalThis as any).__setNetVisible(true);
-        }
+        globalThis.__setNetVisible?.(true);
         const model = this.objectModelManager.getModel();
         const activeSolid = this.objectModelManager.getActiveSolid();
         if (model && activeSolid) {
@@ -2262,16 +2244,12 @@ class App {
                 this.stepNetBackward();
                 return;
             }
-            if (typeof (globalThis as any).__setNetVisible === 'function') {
-                (globalThis as any).__setNetVisible(false);
-            }
+            globalThis.__setNetVisible?.(false);
             this.exitNetStepMode();
             this.netRootFaceId = null;
             return;
         }
-        if (typeof (globalThis as any).__setNetVisible === 'function') {
-            (globalThis as any).__setNetVisible(false);
-        }
+        globalThis.__setNetVisible?.(false);
         this.startNetFoldWithPreCamera();
         this.netRootFaceId = null;
     }
