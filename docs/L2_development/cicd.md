@@ -10,7 +10,7 @@ CI 定義は `.github/workflows/ci-gate.yml` のみで、pull request ごとに�
 | ジョブ | 実行内容 | 根拠 |
 |---|---|---|
 | `typecheck` | `npm ci --no-audit --no-fund` の後に `npm run typecheck` を実行する | `.github/workflows/ci-gate.yml:6-20` |
-| `build` | `npm ci --no-audit --no-fund` の後に `npm run build` と `npm run test:browser`（外部 JS 遮断下の起動確認と、その後のタッチ・マウス操作と展開図の開閉の確認）を実行する | `.github/workflows/ci-gate.yml:22-37` |
+| `build` | `npm ci --no-audit --no-fund` の後に `npm run build` と `npm run test:browser`（外部 JS 遮断下の起動確認と、その後のタッチ・マウス操作、展開図の開閉、プリセット適用後の断面の見え方の確認）を実行する | `.github/workflows/ci-gate.yml:22-37` |
 | `test` | `npm ci --no-audit --no-fund` の後に `npm test` を実行する | `.github/workflows/ci-gate.yml:39-53` |
 | `ci-gate` | `toJSON(needs)` を検証し、`typecheck`・`build`・`test` がすべて存在して `success` であり、かつ `needs` に登録された全ジョブが `success` のときだけ通過する（未登録・失敗・キャンセル・スキップはいずれも不合格） | `.github/workflows/ci-gate.yml:56-71` |
 

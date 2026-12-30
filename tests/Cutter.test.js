@@ -31,7 +31,8 @@ vi.mock('../js/utils.js', () => ({
 import { Cutter } from '../js/Cutter.js';
 import { Cube } from '../js/Cube.js';
 import { GeometryResolver } from '../js/geometry/GeometryResolver.js';
-import { buildUserPresetState } from '../js/presets/userPresetState.js';
+import { PRESETS } from '../js/presets/presetData.js';
+import { buildUserPresetState }from '../js/presets/userPresetState.js';
 import { buildCubeStructure } from '../js/structure/structureModel.js';
 import { buildObjectModelData } from '../js/model/objectModelBuilder.js';
 import { getDefaultIndexMap } from '../js/geometry/indexMap.js';
@@ -256,6 +257,76 @@ describe('Cutter', () => {
             degrees.forEach(deg => {
                 expect(deg).toBe(2);
             });
+        });
+    });
+
+    describe('getCutFaceNormal method', () => {
+        const ON_PLANE_TOLERANCE = 1e-6;
+
+        // Splits the original vertices by the side of the cut face that the normal points to.
+        const verticesBySide = (normal) => {
+            const origin = resolver.resolveSnapPoint(cutter.getOutlineRefs()[0].id);
+            const sides = { outside: [], inside: [] };
+            Object.keys(solid.vertices).forEach((id) => {
+                const distance = resolver.resolveVertex(id).sub(origin).dot(normal);
+                if (distance > ON_PLANE_TOLERANCE) sides.outside.push(id);
+                if (distance < -ON_PLANE_TOLERANCE) sides.inside.push(id);
+            });
+            return sides;
+        };
+        const keptVertices = () => {
+            const kept = new Set(
+                cutter.getResultFacePolygons()
+                    .filter((face) => face.type === 'original')
+                    .flatMap((face) => face.vertexIds)
+            );
+            const outline = new Set(cutter.getOutlineRefs().map((ref) => ref.id));
+            return Object.keys(solid.vertices).filter((id) => kept.has(id) && !outline.has(id));
+        };
+        const removedVertices = () => {
+            const present = new Set(cutter.getResultFacePolygons().flatMap((face) => face.vertexIds));
+            return Object.keys(solid.vertices).filter((id) => !present.has(id));
+        };
+
+        it('should be null without a cut', () => {
+            expect(cutter.getCutFaceNormal()).toBeNull();
+        });
+
+        it.each(PRESETS)('should point from the kept solid to the removed side for $name', ({ snapIds }) => {
+            expect(cutter.cut(solid, snapIds, resolver)).toBe(true);
+            const polygons = structuredClone(cutter.getResultFacePolygons());
+            const outline = structuredClone(cutter.getOutlineRefs());
+
+            const { outside, inside } = verticesBySide(cutter.getCutFaceNormal());
+
+            expect(inside.length).toBeGreaterThan(0);
+            expect(outside.length).toBeGreaterThan(0);
+            expect(inside.sort()).toEqual(keptVertices().sort());
+            expect(outside.sort()).toEqual(removedVertices().sort());
+            expect(cutter.getResultFacePolygons()).toEqual(polygons);
+            expect(cutter.getOutlineRefs()).toEqual(outline);
+        });
+
+        it('should follow the kept side when the cut is flipped', () => {
+            cutter.cut(solid, ['V:1', 'V:3', 'E:4-7@3/10'], resolver);
+            const before = verticesBySide(cutter.getCutFaceNormal());
+
+            cutter.flipCut();
+            const after = verticesBySide(cutter.getCutFaceNormal());
+
+            expect(after.outside.sort()).toEqual(before.inside.sort());
+            expect(after.inside.sort()).toEqual(before.outside.sort());
+        });
+
+        // One preset per kept side: only one of them goes through the reversed normal.
+        it.each(['台形', '正三角形'])('should not expose the cutting plane to changes for %s', (name) => {
+            const { snapIds } = PRESETS.find((preset) => preset.name === name);
+            cutter.cut(solid, snapIds, resolver);
+            const original = cutter.cutPlane.clone();
+
+            cutter.getCutFaceNormal().multiplyScalar(5);
+
+            expect(cutter.cutPlane.equals(original)).toBe(true);
         });
     });
 

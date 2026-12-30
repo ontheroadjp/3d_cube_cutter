@@ -62,11 +62,13 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 1. canvas 上で始まった主ボタン操作を window の Pointer Events で追跡する。開始位置から 10 CSS px を超える移動・複数指操作・キャンセルでは選択しない。基準面選択中は面を選ぶ。それ以外では切断モードかつ自由操作時だけ点を追加する（根拠: `main.ts:518-531,902-918`、`js/interaction/touchPicking.ts:1-34`）。
 2. タッチは終了位置から 22 CSS px 以内の最も近い頂点、なければ辺を選ぶ。最短距離との差が 1 CSS px 未満なら手前を優先する。マウス・ペンは Raycaster を使う。辺上では、1 cm 刻み・1/3・1/2・2/3・両端のうち最も近い点に吸着し、ID と座標を同じ整数比から求める。両端は頂点として扱う。一直線上の3点は拒否し、有効な3点目で切断する（根拠: `main.ts:877-1021`、`js/geometry/measurement.ts:28-47`、`js/interaction/touchPicking.ts:35-64`）。
 3. `computeCutState`（`js/cutter/CutComputation.ts`）が `js/geometry/rational.ts` の `BigInt` 厳密有理数演算（epsilon・1/1000 丸めなし）を用いて、正規化座標上で平面・頂点の表裏・既約分数の辺交点・クリップ済み元面・未対半辺サイクルからの断面多角形・隣接関係を一括計算する。一直線上または立体内部を分割しない平面（既存面と一致する場合など）や `Number.MAX_SAFE_INTEGER` を超える分数は `null` を返す（根拠: `js/cutter/CutComputation.ts:231-538`、`js/geometry/rational.ts:22-177`）。
-4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:171-244`、`js/cutter/CutService.ts:39-57`）。
+4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:176-249`、`js/cutter/CutService.ts:39-57`）。
 5. `syncCutState` が切断入力を `cutInput` に、切断結果と派生立体を `derived.cut` に反映して `CUT_RESULT_UPDATED` を通知する（根拠: `js/model/objectModelManager.ts:476-658`）。
 6. 解説文は、モデルに反映した `cutInput` と `outlineRefs`、`presentation` の頂点名から生成して UI に渡す。頂点名を変えたときも作り直す（根拠: `js/cutter/CutService.ts:80-94`、`main.ts:1459-1478`）。
 
-残る立体は `Cube` がモデルのアクティブ立体（`derived.cut?.solid ?? ssot`）から描くため、CSG の結果メッシュは非表示にし、取り除いた側の表示だけに CSG メッシュを使う（根拠: `js/Cutter.ts:224-228`、`js/Cube.ts:139-149`）。
+残る立体は `Cube` がモデルのアクティブ立体（`derived.cut?.solid ?? ssot`）から描くため、CSG の結果メッシュは非表示にし、取り除いた側の表示だけに CSG メッシュを使う（根拠: `js/Cutter.ts:229-233`、`js/Cube.ts:139-149`）。
+
+標準プリセットの適用後は、断面が見える側へカメラを動かす。切断平面の法線は入力点から決まり、残す側を表さない。そのため `Cutter.getCutFaceNormal` が、残した側に応じて立体の外を向く法線を複製して返す。反転操作ではカメラを動かさない（根拠: `js/Cutter.ts:120-127`、`main.ts:1203-1220`、`main.ts:2293-2298`）。
 
 切断後も `ssot` は元の立体のまま変更せず、派生立体（`derived.cut.solid`）に新しい仮想頂点（`V:1000` から連番）と元辺上の位置の対応（`vertexSnapMap`）を保持する（根拠: `js/model/objectModelManager.ts:476-607`）。反転時も `syncFromCube` で作り直さず、不変の `ssot` と反転フラグから再導出する（根拠: `main.ts:2293-2298`）。
 
