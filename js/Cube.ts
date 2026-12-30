@@ -19,6 +19,8 @@ export class Cube {
   faceHiddenOutlines: Map<FaceID, THREE.LineSegments>;
   faceOutlineVisible: boolean;
   cutFaceVisible: boolean;
+  edgeLabelMode: 'visible' | 'popup' | 'hidden';
+  private suppressedEdgeLabels: Set<EdgeID>;
   faceColorCache: Map<string, number>;
   faceColorTheme: 'blue' | 'red' | 'green' | 'colorful';
   faceColorPalettes: Record<string, number[]>;
@@ -82,6 +84,8 @@ export class Cube {
     this.faceHiddenOutlines = new Map();
     this.faceOutlineVisible = false;
     this.cutFaceVisible = true;
+    this.edgeLabelMode = 'visible';
+    this.suppressedEdgeLabels = new Set();
     this.faceColorCache = new Map();
     this.faceColorTheme = 'blue';
     this.faceColorPalettes = {
@@ -167,8 +171,9 @@ export class Cube {
     }
     this.lastModelHash = modelHash;
 
-    const { solid } = this.getActiveSolidAndPresentation(model);
+    const { solid, display } = this.getActiveSolidAndPresentation(model);
     const { derived } = model;
+    this.edgeLabelMode = display.edgeLabelMode;
     this.size = Math.max(solid.meta.size.lx, solid.meta.size.ly, solid.meta.size.lz);
     this.edgeLengths = { ...solid.meta.size };
 
@@ -290,7 +295,8 @@ export class Cube {
   }
 
   private computeModelHash(model: ObjectModel): string {
-      const { solid, display } = this.getActiveSolidAndPresentation(model);
+      const { solid } = this.getActiveSolidAndPresentation(model);
+      // Display toggles are applied in place; including them here would rebuild faces and drop net poses (#235).
       // Include vertexSnapMap so moving virtual vertices (V:1000+) to different ratios triggers re-sync.
       const faceIds = Object.keys(solid.faces).sort().join(',');
       const edgeIds = Object.keys(solid.edges).sort().join(',');
@@ -302,8 +308,7 @@ export class Cube {
             .map((key) => `${key}=${vertexSnapMap[key]}`)
             .join(',')
         : '';
-      const displayHash = `${display.showVertexLabels},${display.showFaceLabels},${display.edgeLabelMode},${display.cubeTransparent}`;
-      return `${faceIds}|${edgeIds}|${vertexIds}|${snapHash}|${solid.meta.size.lx},${solid.meta.size.ly},${solid.meta.size.lz}|${displayHash}`;
+      return `${faceIds}|${edgeIds}|${vertexIds}|${snapHash}|${solid.meta.size.lx},${solid.meta.size.ly},${solid.meta.size.lz}`;
   }
 
   private computeVertexLabelHash(model: ObjectModel): string {
@@ -468,6 +473,7 @@ export class Cube {
             this.scene.remove(label);
             this.edgeLabels.delete(id);
         }
+        this.suppressedEdgeLabels.delete(id);
       }
     }
 
@@ -493,7 +499,7 @@ export class Cube {
       this.syncEdgeHitbox(edge.id, v0, v1);
 
       // Label
-      this.syncEdgeLabel(edge.id, v0, v1, display.edgeLabelMode === 'visible');
+      this.syncEdgeLabel(edge.id, v0, v1, display.edgeLabelMode === 'visible' && !this.suppressedEdgeLabels.has(edge.id));
     });
   }
 
@@ -539,8 +545,9 @@ export class Cube {
       const isCutPoint = !!pres?.isCutPoint;
       const hasLabel = typeof pres?.label === 'string' && pres.label.length > 0;
       const label = hasLabel ? pres!.label! : (isCutPoint ? '' : vertex.id.replace('V:', ''));
-      const visible = display.showVertexLabels && (hasLabel || !isCutPoint);
-      this.syncVertexLabel(vertex.id, pos, label, visible);
+      const canShow = hasLabel || !isCutPoint;
+      const visible = display.showVertexLabels && canShow;
+      this.syncVertexLabel(vertex.id, pos, label, visible, canShow);
     });
   }
 
@@ -745,16 +752,18 @@ export class Cube {
       label.visible = visible;
   }
 
-  private syncVertexLabel(id: VertexID, pos: THREE.Vector3, text: string, visible: boolean) {
+  private syncVertexLabel(id: VertexID, pos: THREE.Vector3, text: string, visible: boolean, canShow = true) {
       let sprite = this.vertexSprites.get(id);
       if (!sprite || !this.isLabelCurrent(sprite, text)) {
           if (sprite) {
               this.scene.remove(sprite);
           }
           sprite = createLabel(text, this.size / 10);
-          sprite.userData = { labelText: text, solidSize: this.size };
+          sprite.userData = { labelText: text, solidSize: this.size, canShow };
           this.scene.add(sprite);
           this.vertexSprites.set(id, sprite);
+      } else if (sprite.userData) {
+          sprite.userData.canShow = canShow;
       }
       sprite.position.copy(pos).add(new THREE.Vector3(0, 0.5, 0));
       sprite.visible = visible;
@@ -763,7 +772,9 @@ export class Cube {
   // --- Public Interface ---
 
   toggleVertexLabels(visible: boolean) {
-    this.vertexSprites.forEach(s => s.visible = visible);
+    this.vertexSprites.forEach((s) => {
+      s.visible = visible && s.userData?.canShow !== false;
+    });
   }
 
   toggleFaceLabels(visible: boolean) {
@@ -778,13 +789,25 @@ export class Cube {
   }
 
   setEdgeLabelMode(mode: 'visible' | 'popup' | 'hidden') {
-    const visible = (mode === 'visible');
-    this.edgeLabels.forEach(s => s.visible = visible);
+    this.edgeLabelMode = mode;
+    const visible = mode === 'visible';
+    this.edgeLabels.forEach((label, id) => {
+      label.visible = visible && !this.suppressedEdgeLabels.has(id);
+    });
   }
 
+  /**
+   * Suppresses (`false`) or unsuppresses (`true`) a single edge's full-length label,
+   * for example while split lengths are shown; actual visibility still follows `edgeLabelMode` (#235).
+   */
   setEdgeLabelVisible(id: EdgeID, visible: boolean) {
+      if (visible) {
+          this.suppressedEdgeLabels.delete(id);
+      } else {
+          this.suppressedEdgeLabels.add(id);
+      }
       const label = this.edgeLabels.get(id);
-      if (label) label.visible = visible;
+      if (label) label.visible = visible && this.edgeLabelMode === 'visible';
   }
 
   setCutFaceVisible(visible: boolean) {
@@ -856,17 +879,6 @@ export class Cube {
           return `E:${min}-${max}@${numerator/common}/${denominator/common}`;
       }
       return null;
-  }
-
-  // Temporary visibility control
-  setVisible(visible: boolean) {
-      this.faceMeshes.forEach(m => m.visible = visible);
-      this.edgeLines.forEach(m => m.visible = visible);
-      this.vertexSprites.forEach(m => m.visible = visible);
-      this.edgeLabels.forEach(m => m.visible = visible);
-      this.faceLabels.forEach(m => m.visible = visible);
-      this.vertexHitboxes.forEach(m => m.visible = visible);
-      this.edgeHitboxes.forEach(m => m.visible = visible);
   }
 
   /**

@@ -407,4 +407,209 @@ describe('engine API', () => {
       expect(document.getElementById('alert-container').textContent).toContain('展開図を閉じてから');
     });
   });
+
+  describe('display settings', () => {
+    const FACE_DIAGONALS = [['V:0', 'V:5'], ['V:1', 'V:6'], ['V:4', 'V:6'], ['V:0', 'V:2'], ['V:0', 'V:7'], ['V:3', 'V:6']];
+    const isShown = (object) => {
+      for (let node = object; node; node = node.parent) {
+        if (!node.visible) return false;
+      }
+      return true;
+    };
+    const collect = (predicate) => {
+      const found = [];
+      screen3d.scene.traverse((object) => {
+        if (predicate(object)) found.push(object);
+      });
+      return found;
+    };
+    const visibleSprites = () => collect((obj) => obj.isSprite && isShown(obj));
+    const faceMeshes = () => collect((obj) => obj.userData?.type === 'face');
+    const facePoseSnapshot = () => faceMeshes().map((mesh) => ({
+      faceId: mesh.userData.faceId,
+      visible: isShown(mesh),
+      position: mesh.position.toArray(),
+      quaternion: mesh.quaternion.toArray(),
+    }));
+    const visibleSelectionMarkers = () => collect(
+      (obj) => obj.isMesh && obj.geometry?.type === 'SphereGeometry' && obj.material?.opacity === 1
+        && !obj.userData?.type && isShown(obj)
+    );
+    const visibleCutPointMarkers = () => collect((obj) => obj.userData?.type === 'cutPoint' && isShown(obj));
+    const visibleRemovedMeshes = () => collect((obj) => obj.isMesh && Array.isArray(obj.material) && isShown(obj));
+    const visibleEducationEdges = () => collect((obj) => obj.userData?.type === 'education-edge' && isShown(obj));
+    const openNetAnyFace = async () => {
+      api().setUiMode('net');
+      api().startNetSelection();
+      for (const ids of FACE_DIAGONALS) {
+        const [a, b] = ids.map((id) => api().projectSnapPointToClient(id));
+        click({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        if (api().getNetVisible()) {
+          await settle();
+          await run(1600);
+          return;
+        }
+      }
+      throw new Error('No base face could be selected.');
+    };
+
+    it('keeps disabled labels hidden while the net opens, unfolds, folds and closes', async () => {
+      api().setDisplayState({ showVertexLabels: false, showFaceLabels: false, edgeLabelMode: 'hidden' });
+      expect(visibleSprites()).toHaveLength(0);
+
+      await openNet();
+      expect(visibleSprites()).toHaveLength(0);
+
+      api().startNetUnfold();
+      await settle();
+      expect(turnedFaces()).toBe(FACE_COUNT - 1);
+      expect(visibleSprites()).toHaveLength(0);
+
+      api().startNetFold();
+      await settle();
+      expect(api().getNetVisible()).toBe(false);
+      expect(visibleSprites()).toHaveLength(0);
+    });
+
+    it('applies display settings without hiding or resetting an open net in auto and step playback', async () => {
+      await openNet();
+      api().startNetUnfold();
+      await settle();
+      const autoPoses = facePoseSnapshot();
+      const initialColor = faceMeshes()[0].material.color.getHex();
+
+      api().setDisplayState({
+        showVertexLabels: false,
+        showFaceLabels: false,
+        edgeLabelMode: 'hidden',
+        cubeTransparent: true,
+        faceColorTheme: 'red',
+      });
+
+      expect(facePoseSnapshot()).toEqual(autoPoses);
+      expect(turnedFaces()).toBe(FACE_COUNT - 1);
+      expect(visibleSprites()).toHaveLength(0);
+      expect(faceMeshes().every((mesh) => mesh.material.transparent === true)).toBe(true);
+      expect(faceMeshes()[0].material.color.getHex()).not.toBe(initialColor);
+
+      api().resetScene();
+      await settle();
+      await run(200);
+
+      await openNet();
+      api().setNetPlaybackMode('step');
+      api().stepNetForward();
+      await settle();
+      const stepPoses = facePoseSnapshot();
+      const stepTurned = turnedFaces();
+      expect(stepTurned).toBeGreaterThan(0);
+
+      api().setDisplayState({ showVertexLabels: true, cubeTransparent: false, faceColorTheme: 'green' });
+
+      expect(facePoseSnapshot()).toEqual(stepPoses);
+      expect(turnedFaces()).toBe(stepTurned);
+      expect(faceMeshes().every((mesh) => isShown(mesh))).toBe(true);
+      expect(faceMeshes().every((mesh) => mesh.material.transparent === false)).toBe(true);
+      expect(visibleSprites().length).toBeGreaterThan(0);
+    });
+
+    it('hides selected point markers after a cut including triangle presets, while keeping pre-cut picks visible', async () => {
+      api().setDisplayState({ showCutPoints: false });
+      api().setUiMode('cut');
+      clickSnap('V:0');
+      clickSnap('V:2');
+      await run(50);
+      expect(visibleSelectionMarkers()).toHaveLength(2);
+
+      // Toggling another display setting before a cut keeps the selected picks visible.
+      api().setDisplayState({ cubeTransparent: true });
+      expect(visibleSelectionMarkers()).toHaveLength(2);
+
+      api().applyPreset(TRIANGLE);
+      await run(100);
+      expect(visibleSelectionMarkers()).toHaveLength(0);
+      expect(visibleCutPointMarkers()).toHaveLength(0);
+
+      api().setDisplayState({ showCutPoints: true });
+      expect(visibleSelectionMarkers()).toHaveLength(3);
+
+      api().setDisplayState({ showCutPoints: false });
+      expect(visibleSelectionMarkers()).toHaveLength(0);
+    });
+
+    it('follows the vertex label setting for marked points in learning mode', async () => {
+      api().setDisplayState({ showVertexLabels: false, showFaceLabels: false, edgeLabelMode: 'hidden' });
+      api().startLearningSolution(api().getLearningProblems()[0]);
+      await run(100);
+
+      api().advanceLearningStep();
+      api().advanceLearningStep();
+      await run(50);
+      expect(api().getSelectedSnapIds()).toEqual(['V:0']);
+      expect(visibleSelectionMarkers()).toHaveLength(1);
+      expect(visibleSprites()).toHaveLength(0);
+
+      api().setDisplayState({ showVertexLabels: true });
+      expect(visibleSprites().length).toBeGreaterThan(0);
+
+      api().setDisplayState({ showVertexLabels: false });
+      expect(visibleSprites()).toHaveLength(0);
+    });
+
+    it('keeps edge lengths hidden after a rejected cut and preserves split lengths on setting changes', async () => {
+      api().setDisplayState({ showVertexLabels: false, showFaceLabels: false, edgeLabelMode: 'hidden' });
+      api().setUiMode('cut');
+      // Three non-collinear points on the front face cannot split the solid.
+      ['E:0-1@1/2', 'E:1-5@1/2', 'V:4'].forEach(clickSnap);
+      await run(100);
+      expect(api().getSelectedSnapIds()).toEqual([]);
+      expect(visibleSprites()).toHaveLength(0);
+
+      api().setDisplayState({ edgeLabelMode: 'visible' });
+      const initialEdgeCount = visibleSprites().length;
+      api().setUiMode('cut');
+      clickSnap('E:0-1@1/2');
+      await run(50);
+      expect(visibleSprites()).toHaveLength(initialEdgeCount - 1 + 2);
+
+      api().setDisplayState({ cubeTransparent: true });
+      expect(visibleSprites()).toHaveLength(initialEdgeCount - 1 + 2);
+    });
+
+    it('shows split edge lengths when hovering a computed cut point in popup mode', async () => {
+      api().setDisplayState({ showVertexLabels: false, showFaceLabels: false, edgeLabelMode: 'popup', showCutPoints: true });
+      api().applyPreset(TRAPEZOID);
+      await run(4000);
+      expect(visibleSprites()).toHaveLength(0);
+
+      const computedPoint = api().projectSnapPointToClient('E:4-5@3/10');
+      pointer('pointermove', computedPoint);
+      expect(visibleSprites()).toHaveLength(2);
+
+      pointer('pointermove', { x: 0, y: 0 });
+      expect(visibleSprites()).toHaveLength(0);
+    });
+
+    it('keeps cut overlays hidden during auto unfold on display change and restores them after closing via step mode', async () => {
+      api().applyPreset(TRAPEZOID);
+      await run(4000);
+
+      await openNetAnyFace();
+      api().startNetUnfold();
+      await settle();
+
+      api().setDisplayState({ showPyramid: true, showCutPoints: true, showNormalHelper: true });
+      expect(visibleRemovedMeshes()).toHaveLength(0);
+      expect(visibleCutPointMarkers()).toHaveLength(0);
+      expect(visibleEducationEdges()).toHaveLength(0);
+
+      api().setNetPlaybackMode('step');
+      api().startNetFold();
+      await settle();
+      expect(api().getNetVisible()).toBe(false);
+      expect(visibleRemovedMeshes()).toHaveLength(1);
+      expect(visibleCutPointMarkers().length).toBeGreaterThan(0);
+      expect(visibleEducationEdges().length).toBeGreaterThan(0);
+    });
+  });
 });

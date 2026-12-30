@@ -219,6 +219,7 @@ describe('object model manager', () => {
     const selection = {
       toggleVertexLabels: vi.fn(),
       setEdgeLabelMode: vi.fn(),
+      setCutPointsVisible: vi.fn(),
     };
     const toggleTransparencySpy = vi.spyOn(cube, 'toggleTransparency');
     const manager = new ObjectModelManager({ cube, resolver, ui: null, selection });
@@ -271,13 +272,27 @@ describe('object model manager', () => {
       showCutSurface: false,
       showPyramid: false,
       cubeTransparent: true,
-      showCutPoints: true,
+      showCutPoints: false,
       colorizeCutLines: false,
       showNormalHelper: false,
       faceColorTheme: 'blue',
     });
+    // Before a cut, selected point markers stay visible even when showCutPoints is off.
     manager.applyCutDisplayToView({ cutter });
     expect(cutter.toggleSurface).toHaveBeenCalledWith(false);
+    expect(cutter.setCutPointsVisible).toHaveBeenCalledWith(false);
+    expect(selection.setCutPointsVisible).toHaveBeenLastCalledWith(true);
+
+    // After a cut, selected point markers follow showCutPoints.
+    manager.syncCutState({
+      cutInput: { snapIds: ['V:0', 'V:2', 'V:5'], inverted: false },
+      intersections: [],
+      cutSegments: [],
+      facePolygons: [],
+      faceAdjacency: [],
+    });
+    manager.applyCutDisplayToView({ cutter });
+    expect(selection.setCutPointsVisible).toHaveBeenLastCalledWith(false);
   });
 
   it('keeps ssot immutable through cut, flip, flip-back, and clear', () => {

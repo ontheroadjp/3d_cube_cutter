@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { DisplayState, UserPresetState, Preset, UserPresetForm } from '../types.js';
 import { getEngine, type NetStepState, type UiMode } from '../engineApi.js';
@@ -705,9 +705,11 @@ function SettingsContent({ activePanel, onPanelChange }: { activePanel: string, 
   );
 }
 
-function DisplaySettingsPanel() {
+export function DisplaySettingsPanel() {
   const [display, setDisplay] = useState<DisplayState | null>(null);
   const [showModal, setShowModal] = useState<boolean>(false);
+  const idPrefix = useId();
+  const fieldId = (name: string) => `${idPrefix}-${name}`;
 
   useEffect(() => {
     setDisplay(getEngine().getDisplayState());
@@ -733,71 +735,80 @@ function DisplaySettingsPanel() {
     null,
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('show-vertex-labels'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.showVertexLabels,
         onChange: (e) => updateDisplayState({ showVertexLabels: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '頂点ラベルを表示')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('show-vertex-labels') }, '頂点ラベルを表示')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('show-cut-surface'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.showCutSurface,
         onChange: (e) => updateDisplayState({ showCutSurface: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '切断面を表示')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('show-cut-surface') }, '切断面を表示')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('show-cut-points'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.showCutPoints,
         onChange: (e) => updateDisplayState({ showCutPoints: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '切断点を表示')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('show-cut-points') }, '切断点を表示')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('show-normal-helper'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.showNormalHelper,
         onChange: (e) => updateDisplayState({ showNormalHelper: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '法線ヘルパーを表示')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('show-normal-helper') }, '法線ヘルパーを表示')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('colorize-cut-lines'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.colorizeCutLines,
         onChange: (e) => updateDisplayState({ colorizeCutLines: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '切断線を色分け')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('colorize-cut-lines') }, '切断線を色分け')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('show-pyramid'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.showPyramid,
         onChange: (e) => updateDisplayState({ showPyramid: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '切り取られた部分を表示')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('show-pyramid') }, '切り取られた部分を表示')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('cube-transparent'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.cubeTransparent,
         onChange: (e) => updateDisplayState({ cubeTransparent: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '直方体を半透明')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('cube-transparent') }, '直方体を半透明')
     ),
     React.createElement('div', { className: 'form-check form-switch mb-2' },
       React.createElement('input', {
+        id: fieldId('show-face-labels'),
         className: 'form-check-input', type: 'checkbox',
         checked: !!display.showFaceLabels,
         onChange: (e) => updateDisplayState({ showFaceLabels: e.target.checked })
       }),
-      React.createElement('label', { className: 'form-check-label' }, '面ラベルを表示')
+      React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('show-face-labels') }, '面ラベルを表示')
     ),
     React.createElement('div', { className: 'mb-3' },
-        React.createElement('label', { className: 'form-label small mb-1' }, '辺の長さ'),
+        React.createElement('label', { className: 'form-label small mb-1', htmlFor: fieldId('edge-label-mode') }, '辺の長さ'),
         React.createElement('select', {
+          id: fieldId('edge-label-mode'),
           className: 'form-select form-select-sm',
           value: display.edgeLabelMode || 'visible',
           onChange: (e: React.ChangeEvent<HTMLSelectElement>) => updateDisplayState({ edgeLabelMode: e.target.value as DisplayState['edgeLabelMode'] })
@@ -811,43 +822,47 @@ function DisplaySettingsPanel() {
       React.createElement('label', { className: 'form-label small mb-1' }, '面の色'),
       React.createElement('div', { className: 'form-check' },
         React.createElement('input', {
+          id: fieldId('face-color-blue'),
           className: 'form-check-input',
           type: 'radio',
           name: 'faceColorTheme',
           checked: (display.faceColorTheme || 'blue') === 'blue',
           onChange: () => updateDisplayState({ faceColorTheme: 'blue' })
         }),
-        React.createElement('label', { className: 'form-check-label' }, '青系')
+        React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('face-color-blue') }, '青系')
       ),
       React.createElement('div', { className: 'form-check' },
         React.createElement('input', {
+          id: fieldId('face-color-red'),
           className: 'form-check-input',
           type: 'radio',
           name: 'faceColorTheme',
           checked: (display.faceColorTheme || 'blue') === 'red',
           onChange: () => updateDisplayState({ faceColorTheme: 'red' })
         }),
-        React.createElement('label', { className: 'form-check-label' }, '赤（ピンク）系')
+        React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('face-color-red') }, '赤（ピンク）系')
       ),
       React.createElement('div', { className: 'form-check' },
         React.createElement('input', {
+          id: fieldId('face-color-green'),
           className: 'form-check-input',
           type: 'radio',
           name: 'faceColorTheme',
           checked: (display.faceColorTheme || 'blue') === 'green',
           onChange: () => updateDisplayState({ faceColorTheme: 'green' })
         }),
-        React.createElement('label', { className: 'form-check-label' }, '緑系')
+        React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('face-color-green') }, '緑系')
       ),
       React.createElement('div', { className: 'form-check' },
         React.createElement('input', {
+          id: fieldId('face-color-colorful'),
           className: 'form-check-input',
           type: 'radio',
           name: 'faceColorTheme',
           checked: (display.faceColorTheme || 'blue') === 'colorful',
           onChange: () => updateDisplayState({ faceColorTheme: 'colorful' })
         }),
-        React.createElement('label', { className: 'form-check-label' }, 'カラフル')
+        React.createElement('label', { className: 'form-check-label', htmlFor: fieldId('face-color-colorful') }, 'カラフル')
       )
     ),
     React.createElement('button', {

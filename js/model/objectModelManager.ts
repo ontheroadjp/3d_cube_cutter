@@ -7,6 +7,7 @@ import type { UIManager } from '../UIManager.js';
 type SelectionLike = {
   toggleVertexLabels: (visible: boolean) => void;
   setEdgeLabelMode: (mode: DisplayState['edgeLabelMode']) => void;
+  setCutPointsVisible?: (visible: boolean) => void;
 };
 import {
   type CutInput,
@@ -252,6 +253,8 @@ export class ObjectModelManager {
     cutter.toggleSurface(showCutSurface);
     cutter.togglePyramid(display.showPyramid);
     cutter.setCutPointsVisible(display.showCutPoints);
+    // Keep markers selected before a cut visible even when cut points are turned off (#235).
+    this.selection?.setCutPointsVisible?.(this.model?.cutInput ? display.showCutPoints : true);
     cutter.setCutLineColorize(display.colorizeCutLines);
     cutter.setShowNormalHelper(display.showNormalHelper);
   }

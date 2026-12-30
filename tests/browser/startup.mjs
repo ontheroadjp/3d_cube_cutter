@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { checkDisplaySettings } from './display-settings.mjs';
 import { checkLearningMode } from './learning-mode.mjs';
 import { checkNetFoldTransition } from './net-fold-transition.mjs';
 import { checkPresetCamera } from './preset-camera.mjs';
@@ -162,6 +163,7 @@ async function runStartupCheck() {
     await checkNetFoldTransition(browser, baseUrl);
     await checkPresetCamera(browser, baseUrl);
     await checkLearningMode(browser, baseUrl);
+    await checkDisplaySettings(browser, baseUrl);
   } finally {
     if (browser) {
       await browser.close();
