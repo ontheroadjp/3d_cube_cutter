@@ -9,7 +9,6 @@ type Engine = {
   getPresets?: () => Preset[];
   applyPreset?: (name: string) => void;
   setMode?: (mode: string) => void;
-  setSettingsCategory?: (category: string) => void;
   flipCut?: () => void;
   toggleNet?: () => void;
   resetScene?: () => void;
@@ -310,14 +309,6 @@ export function SidePanel() {
     setCurrentMode(nextOpen ? mode : 'free');
   };
 
-  const handleSettingsPanelChange = (panel: string) => {
-    setActiveSettingsPanel(panel);
-    // Potentially inform main.ts about settings category change if needed for legacy UIManager
-    if (globalThis.__engine && typeof globalThis.__engine.setSettingsCategory === 'function') {
-        globalThis.__engine.setSettingsCategory(panel);
-    }
-  };
-
   useEffect(() => {
     if (globalThis.__engine && typeof globalThis.__engine.setPanelOpen === 'function') {
       globalThis.__engine.setPanelOpen(panelOpen);
@@ -462,7 +453,7 @@ export function SidePanel() {
         panelOpen && activePanel === 'learning' && React.createElement(LearningContent, { currentMode: currentMode }),
         panelOpen && activePanel === 'settings' && React.createElement(SettingsContent, {
             activePanel: activeSettingsPanel,
-            onPanelChange: handleSettingsPanelChange
+            onPanelChange: setActiveSettingsPanel
         }),
     ),
 
@@ -1213,145 +1204,6 @@ export function CuboidSettingsPanel() {
     }, '立体図形を再作成')
   );
 }
-
-function UserPresetsSettingsPanel() {
-  const [form, setForm] = useState<UserPresetForm>({ name: '', category: '', description: '' });
-  const [items, setItems] = useState<UserPresetState[]>([]);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [storageEnabled, setStorageEnabled] = useState(true);
-
-  const refresh = () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.listUserPresets === 'function') {
-      setItems(engine.listUserPresets() || []);
-    }
-    if (engine && typeof engine.isUserPresetStorageEnabled === 'function') {
-      setStorageEnabled(!!engine.isUserPresetStorageEnabled());
-    }
-  };
-
-  useEffect(() => {
-    refresh();
-    globalThis.__refreshUserPresets = refresh;
-    return () => {
-      if (globalThis.__refreshUserPresets) delete globalThis.__refreshUserPresets;
-    };
-  }, []);
-
-  const updateForm = (patch: Partial<UserPresetForm>) => setForm({ ...form, ...patch });
-  const save = async () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.saveUserPreset === 'function') {
-      await engine.saveUserPreset(form);
-      refresh();
-      setEditingId(null);
-      setForm({ name: '', category: '', description: '' });
-    }
-  };
-  const cancelEdit = () => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.cancelUserPresetEdit === 'function') {
-      engine.cancelUserPresetEdit();
-    }
-    setEditingId(null);
-    setForm({ name: '', category: '', description: '' });
-  };
-  const applyPreset = (id: string) => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.applyUserPreset === 'function') {
-      engine.applyUserPreset(id);
-    }
-  };
-  const editPreset = (id: string) => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.editUserPreset === 'function') {
-      engine.editUserPreset(id);
-      const target = (engine.listUserPresets && engine.listUserPresets() || []).find(p => p.id === id);
-      if (target) {
-        setEditingId(id);
-        setForm({ name: target.name || '', category: target.category || '', description: target.description || '' });
-      }
-    }
-  };
-  const deletePreset = (id: string) => {
-    const engine = globalThis.__engine;
-    if (engine && typeof engine.deleteUserPreset === 'function') {
-      engine.deleteUserPreset(id);
-      refresh();
-      if (editingId === id) {
-        setEditingId(null);
-        setForm({ name: '', category: '', description: '' });
-      }
-    }
-  };
-
-  return React.createElement(
-    React.Fragment,
-    null,
-    React.createElement('div', { className: 'row g-2 align-items-end mb-3' },
-      React.createElement('div', { className: 'col-12' },
-        React.createElement('label', { className: 'form-label small mb-1' }, 'プリセット名'),
-        React.createElement('input', {
-          className: 'form-control form-control-sm',
-          type: 'text',
-          value: form.name || '',
-          onChange: (e) => updateForm({ name: (e.target as HTMLInputElement).value })
-        })
-      ),
-      React.createElement('div', { className: 'col-12' },
-        React.createElement('label', { className: 'form-label small mb-1' }, 'カテゴリ'),
-        React.createElement('input', {
-          className: 'form-control form-control-sm',
-          type: 'text',
-          value: form.category || '',
-          onChange: (e) => updateForm({ category: (e.target as HTMLInputElement).value })
-        })
-      ),
-      React.createElement('div', { className: 'col-12' },
-        React.createElement('label', { className: 'form-label small mb-1' }, '説明'),
-        React.createElement('input', {
-          className: 'form-control form-control-sm',
-          type: 'text',
-          value: form.description || '',
-          onChange: (e) => updateForm({ description: (e.target as HTMLInputElement).value })
-        })
-      ),
-      React.createElement('div', { className: 'col-12' },
-        React.createElement('button', {
-          className: 'btn btn-outline-success btn-sm',
-          disabled: !storageEnabled,
-          onClick: save
-        }, editingId ? '更新' : '保存'),
-        React.createElement('button', {
-          className: `btn btn-outline-secondary btn-sm ms-2 ${editingId ? '' : 'd-none'}`, 
-          onClick: cancelEdit
-        }, '編集を取り消す'),
-        React.createElement('span', { className: 'text-muted small ms-2' },
-          storageEnabled ? 'ブラウザに保存します' : '保存機能は利用できません'
-        )
-      )
-    ),
-    React.createElement('div', { className: `text-muted small mb-2 ${items.length ? 'd-none' : ''}` }, '保存されたユーザープリセットはありません。'),
-    React.createElement('div', { className: 'list-group small' },
-      items.map(item => (
-        React.createElement('div', { key: item.id, className: 'list-group-item d-flex justify-content-between align-items-center' },
-          React.createElement('div', null,
-            React.createElement('div', { className: 'fw-semibold' }, item.name || 'User Preset'),
-            React.createElement('div', { className: 'text-muted small' },
-              [item.description, item.category, item.updatedAt ? `更新: ${item.updatedAt}` : ''].filter(Boolean).join(' / ')
-            )
-          ),
-          React.createElement('div', { className: 'd-flex gap-2' },
-            React.createElement('button', { className: 'btn btn-outline-secondary btn-sm', onClick: () => editPreset(item.id) }, '編集'),
-            React.createElement('button', { className: 'btn btn-outline-primary btn-sm', onClick: () => applyPreset(item.id) }, '適用'),
-            React.createElement('button', { className: 'btn btn-outline-danger btn-sm', onClick: () => deletePreset(item.id) }, '削除')
-          )
-        )
-      ))
-    )
-  );
-} // Missing closing brace for UserPresetsSettingsPanel
-
 
 // --- Init Function ---
 export function initSidePanel() {

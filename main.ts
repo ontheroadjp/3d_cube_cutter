@@ -13,7 +13,7 @@ import { NoopStorageAdapter, IndexedDbStorageAdapter } from './js/storage/storag
 import { CutService } from './js/cutter/CutService.js';
 import { initReactApp } from './js/ui/reactApp.js';
 import { ObjectModelManager, type EngineEvent } from './js/model/objectModelManager.js';
-import type { CubeSize, CutFacePolygon, DisplayState, LearningProblem, UserPresetState } from './js/types.js';
+import type { CubeSize, DisplayState, LearningProblem, UserPresetForm, UserPresetState } from './js/types.js';
 import type { ObjectNetState, NetPlan } from './js/model/objectModel.js';
 import { emptyTap, pickTouch, trackTap } from './js/interaction/touchPicking.js';
 import { canonicalizeSnapPointId, normalizeSnapPointId, parseSnapPointId, type SnapPointID } from './js/geometry/snapPointId.js';
@@ -61,8 +61,6 @@ class App {
     userPresets: UserPresetState[];
     editingUserPresetId: string | null;
     userPresetStorage: NoopStorageAdapter | IndexedDbStorageAdapter;
-    useReactPresets: boolean;
-    useReactUserPresets: boolean;
     learningLines: THREE.Line[];
     learningAnimationToken: { cancelled: boolean } | null;
     learningPlane: THREE.Mesh | null;
@@ -196,8 +194,6 @@ class App {
         this.userPresets = [];
         this.editingUserPresetId = null;
         this.userPresetStorage = this.createUserPresetStorage();
-        this.useReactPresets = false;
-        this.useReactUserPresets = false;
         this.currentMode = 'free';
         this.panelOpen = false;
         this.netUnfoldGroup = null;
@@ -331,8 +327,7 @@ class App {
         this.scene.add(this.highlightMarker);
 
         // --- Managers ---
-        const hasReactSidePanel = !!document.getElementById('react-side-panel-root');
-        this.ui = new UIManager({ legacyControls: !hasReactSidePanel });
+        this.ui = new UIManager();
         this.cube = new Cube(this.scene, size);
         this.cube.setFaceOutlineVisible(true);
         this.resolver = new GeometryResolver({ size: this.cube.getSize(), indexMap: this.cube.getIndexMap() });
@@ -361,9 +356,6 @@ class App {
     }
 
     init() {
-        const hasReactSidePanel = !!document.getElementById('react-side-panel-root');
-        this.useReactPresets = hasReactSidePanel || !!document.getElementById('react-topbar-root');
-        this.useReactUserPresets = hasReactSidePanel || !!document.getElementById('react-user-presets-root');
         globalThis.__engine = {
             getSelectedSnapIds: () => this.selection.getSelectedSnapIds(),
             projectSnapPointToClient: id => {
@@ -375,7 +367,6 @@ class App {
             getPresets: () => this.presetManager.getPresets(),
             applyPreset: (name) => this.handlePresetChange(name),
             setMode: (mode) => this.handleModeChange(mode),
-            setSettingsCategory: (category) => this.handleSettingsCategoryChange(category),
             flipCut: () => this.handleFlipCutClick(),
             toggleNet: () => this.handleToggleNetClick(),
             resetScene: () => this.handleResetClick(),
@@ -414,12 +405,6 @@ class App {
         this.objectModelManager.subscribe((event) => this.handleEngineEvent(event));
         this.objectModelManager.build();
 
-        if (!this.useReactPresets) {
-            this.ui.populatePresets(this.presetManager.getPresets());
-        }
-        if (!this.useReactUserPresets) {
-            this.ui.setUserPresetStorageEnabled(this.userPresetStorage.isEnabled());
-        }
         this.loadUserPresets();
         this.bindEventListeners();
         this.setInitialState();
@@ -495,18 +480,12 @@ class App {
                 const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
                 return tb - ta;
             });
-            if (!this.useReactUserPresets) {
-                this.ui.setUserPresetList(this.userPresets);
-            }
             if (typeof globalThis.__refreshUserPresets === 'function') {
                 globalThis.__refreshUserPresets();
             }
         } catch (e) {
             console.warn('Failed to load user presets.', e);
             this.userPresets = [];
-            if (!this.useReactUserPresets) {
-                this.ui.setUserPresetList(this.userPresets);
-            }
             if (typeof globalThis.__refreshUserPresets === 'function') {
                 globalThis.__refreshUserPresets();
             }
@@ -531,26 +510,6 @@ class App {
         window.addEventListener('blur', () => { gesture = emptyTap; });
         window.addEventListener('resize', this.handleResize.bind(this));
         this.controls.addEventListener('start', () => { this.isCameraAnimating = false; });
-
-        // UI Manager Events (legacy fallback only)
-        if (!this.useReactPresets) {
-            this.ui.onPresetChange(this.handlePresetChange.bind(this));
-            this.ui.onConfigureClick(this.handleConfigureClick.bind(this));
-        }
-        this.ui.onVertexLabelChange((checked) => this.applyDisplayState({ showVertexLabels: checked }));
-        this.ui.onFaceLabelChange((checked) => this.applyDisplayState({ showFaceLabels: checked }));
-        this.ui.onEdgeLabelModeChange((mode) => this.applyDisplayState({ edgeLabelMode: mode }));
-        this.ui.onCutSurfaceChange((checked) => this.applyDisplayState({ showCutSurface: checked }));
-        this.ui.onPyramidChange((checked) => this.applyDisplayState({ showPyramid: checked }));
-        this.ui.onTransparencyChange((checked) => this.applyDisplayState({ cubeTransparent: checked }));
-        // this.ui.onConfigureVertexLabelsClick(this.handleConfigureVertexLabelsClick.bind(this)); // REMOVE
-        if (!this.useReactUserPresets) {
-            this.ui.onSaveUserPresetClick(this.handleSaveUserPreset.bind(this));
-            this.ui.onCancelUserPresetEdit(this.handleCancelUserPresetEdit.bind(this));
-            this.ui.onUserPresetApply(this.handleUserPresetApply.bind(this));
-            this.ui.onUserPresetDelete(this.handleUserPresetDelete.bind(this));
-            this.ui.onUserPresetEdit(this.handleUserPresetEdit.bind(this));
-        }
     }
 
     // --- Core Logic Methods ---
@@ -1173,31 +1132,6 @@ class App {
         if (mode === 'preset' || mode === 'learning') {
             this.resetScene();
         }
-        if (!this.useReactPresets) {
-            this.ui.showSettingsPanels(false);
-            this.ui.showLearningPanels(false);
-        }
-
-        if (mode === 'settings') {
-            if (!this.useReactPresets) {
-                this.ui.showSettingsPanels(true);
-                this.ui.showSettingsPanel('display');
-            }
-        } else if (mode === 'learning') {
-            if (!this.useReactPresets) {
-                this.ui.showLearningPanels(true);
-            }
-        }
-    }
-
-    handlePresetCategoryChange(category: string) {
-        if (category && !this.useReactPresets) this.ui.filterPresetButtons(category);
-    }
-    
-    handleSettingsCategoryChange(category: string) {
-        if (!this.useReactPresets) {
-            this.ui.showSettingsPanel(category);
-        }
     }
 
     handlePresetChange(name: string) {
@@ -1433,27 +1367,10 @@ class App {
     handleResetClick() {
         this.resetScene();
         this.handleModeChange('free');
-        if (!this.useReactPresets) {
-            this.ui.resetToFreeSelectMode();
-        }
-    }
-
-
-    handleConfigureClick() {
-        const lxStr = prompt("辺ABの長さ(cm)", "10");
-        const lyStr = prompt("辺AEの長さ(cm)", "10");
-        const lzStr = prompt("辺ADの長さ(cm)", "10");
-        if (lxStr !== null && lyStr !== null && lzStr !== null) {
-            this.configureCubeFromDimensions(parseFloat(lxStr), parseFloat(lyStr), parseFloat(lzStr));
-        }
     }
 
     configureCubeFromDimensions(lx: number, ly: number, lz: number) {
-        this.applyCubeConfiguration({ lx, ly, lz }, {
-            onApplied: () => {
-                if (!this.useReactPresets) this.ui.resetToFreeSelectMode();
-            }
-        });
+        this.applyCubeConfiguration({ lx, ly, lz });
     }
 
     configureVertexLabelsFromReact(labels: string[]) {
@@ -1479,18 +1396,13 @@ class App {
 
     handleCancelUserPresetEdit() {
         this.editingUserPresetId = null;
-        if (!this.useReactUserPresets) {
-            this.ui.setUserPresetForm({ name: '', category: '', description: '' });
-            this.ui.setUserPresetEditMode(false);
-        }
     }
 
-    async handleSaveUserPreset(formOverride: any = null) {
+    async handleSaveUserPreset(form: UserPresetForm) {
         if (!this.userPresetStorage.isEnabled()) {
             this.ui.showMessage('保存機能は利用できません。', 'warning');
             return;
         }
-        const form = formOverride || this.ui.getUserPresetForm();
         if (!form.name) {
             this.ui.showMessage('プリセット名を入力してください。', 'warning');
             return;
@@ -1509,10 +1421,6 @@ class App {
         if (!state) return;
         await this.userPresetStorage.save(state);
         await this.loadUserPresets();
-        if (!this.useReactUserPresets) {
-            this.ui.setUserPresetEditMode(false);
-            this.ui.setUserPresetForm({ name: '', category: '', description: '' });
-        }
         this.editingUserPresetId = null;
         this.ui.showMessage(existing ? 'ユーザープリセットを更新しました。' : 'ユーザープリセットを保存しました。', 'success');
     }
@@ -1527,14 +1435,6 @@ class App {
         const state = this.userPresets.find(p => p.id === id);
         if (!state) return;
         this.editingUserPresetId = state.id;
-        if (!this.useReactUserPresets) {
-            this.ui.setUserPresetForm({
-                name: state.name || '',
-                category: state.category || '',
-                description: state.description || ''
-            });
-            this.ui.setUserPresetEditMode(true);
-        }
     }
 
     async handleUserPresetDelete(id: string) {
@@ -1546,10 +1446,6 @@ class App {
         await this.loadUserPresets();
         if (this.editingUserPresetId === id) {
             this.editingUserPresetId = null;
-            if (!this.useReactUserPresets) {
-                this.ui.setUserPresetForm({ name: '', category: '', description: '' });
-                this.ui.setUserPresetEditMode(false);
-            }
         }
         this.ui.showMessage('ユーザープリセットを削除しました。', 'success');
     }

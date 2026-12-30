@@ -24,7 +24,6 @@ type Engine = {
   getPresets?: () => Preset[];
   applyPreset?: (name: string) => void;
   setMode?: (mode: string) => void;
-  setSettingsCategory?: (category: string) => void;
   flipCut?: () => void;
   toggleNet?: () => void;
   resetScene?: () => void;
