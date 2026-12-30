@@ -168,7 +168,7 @@ describe('object model manager', () => {
 
     manager.syncNetState({
       faces: [{ faceId: 'F:0154', delayIndex: 0 }],
-      animation: { state: 'opening', progress: 0.5, duration: 1000 }
+      animation: { state: 'opening', progress: 0.5 }
     });
 
     const model = manager.getModel();
@@ -178,31 +178,7 @@ describe('object model manager', () => {
     expect(model.derived.net.animation.progress).toBe(0.5);
   });
 
-  it('syncs net timing and camera info', () => {
-    const scene = new THREE.Scene();
-    const cube = new Cube(scene, 10);
-    const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
-    const manager = new ObjectModelManager({ cube, resolver, ui: null });
-    manager.build();
-
-    const camera = {
-      startPos: new THREE.Vector3(1, 2, 3),
-      startTarget: new THREE.Vector3(0, 0, 0),
-      endPos: new THREE.Vector3(4, 5, 6),
-      endTarget: new THREE.Vector3(1, 1, 1)
-    };
-
-    manager.syncNetState({
-      animation: { startAt: 1234, camera }
-    });
-
-    const model = manager.getModel();
-    expect(model.derived.net.animation.startAt).toBe(1234);
-    expect(model.derived.net.animation.camera.endPos).toBeInstanceOf(THREE.Vector3);
-    expect(model.derived.net.animation.camera.endPos.x).toBe(4);
-  });
-
-  it('keeps net camera when partial updates omit it', () => {
+  it('keeps net playback when partial updates omit it', () => {
     const scene = new THREE.Scene();
     const cube = new Cube(scene, 10);
     const resolver = new GeometryResolver({ size: cube.getSize(), indexMap: cube.getIndexMap() });
@@ -210,23 +186,16 @@ describe('object model manager', () => {
     manager.build();
 
     manager.syncNetState({
-      animation: {
-        camera: {
-          startPos: new THREE.Vector3(1, 0, 0),
-          startTarget: new THREE.Vector3(0, 0, 0),
-          endPos: new THREE.Vector3(2, 0, 0),
-          endTarget: new THREE.Vector3(0, 0, 0)
-        }
-      }
+      animation: { playbackMode: 'step', stepIndex: 2 }
     });
 
     manager.syncNetState({
       animation: { progress: 0.25 }
     });
 
-    const model = manager.getModel();
-    expect(model.derived.net.animation.camera.startPos.x).toBe(1);
-    expect(model.derived.net.animation.progress).toBe(0.25);
+    expect(manager.getNetState()).toEqual({
+      state: 'closed', progress: 0.25, playbackMode: 'step', stepIndex: 2
+    });
   });
 
   it('tracks net visibility', () => {

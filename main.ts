@@ -20,7 +20,9 @@ import { canonicalizeSnapPointId, normalizeSnapPointId, parseSnapPointId, type S
 import { isValidCubeSize, snapToEdge } from './js/geometry/measurement.js';
 import { createLabel, createMarker } from './js/utils.js';
 
-const BASE_CAMERA_DISTANCE = Math.hypot(10, 8, 10);
+const NET_FACE_DURATION_SEC = 0.9;
+const NET_FACE_STAGGER_SEC = 0.8;
+const BASE_CAMERA_DISTANCE =Math.hypot(10, 8, 10);
 const CAMERA_CLEARANCE = 2;
 const BASE_CAMERA_FAR = 100;
 // The net view places the camera three solid sizes away and unfolds faces beyond the solid.
@@ -105,28 +107,10 @@ class App {
     objectModelManager: ObjectModelManager;
     currentMode: string;
     panelOpen: boolean;
-    netUnfoldGroup: THREE.Group | null;
-    netUnfoldState: 'closed' | 'opening' | 'open' | 'closing' | 'prescale' | 'postscale';
-    netUnfoldDuration: number;
-    netUnfoldFaceDuration: number;
-    netUnfoldStagger: number;
     defaultCameraPosition: THREE.Vector3;
     defaultCameraTarget: THREE.Vector3;
     defaultCameraZoom: number;
     netBoundsPadding: number;
-    netUnfoldFaces: Array<{
-        pivot: THREE.Group;
-        mesh: THREE.Mesh;
-        startQuat: THREE.Quaternion;
-        endQuat: THREE.Quaternion;
-        delayIndex: number;
-        faceId?: string;
-    }>;
-    netUnfoldTargetCenter: THREE.Vector3 | null;
-    netUnfoldPositionTarget: THREE.Vector3 | null;
-    netUnfoldPreScaleDelay: number;
-    netUnfoldPostScaleDelay: number;
-    netUnfoldScaleReadyAt: number | null;
     netAnimationPlayer: AnimationPlayer;
     netAnimationDirection: 'open' | 'close';
     netPlaybackMode: 'auto' | 'step';
@@ -135,15 +119,6 @@ class App {
     netFaceProgress: Map<string, number>;
     netCameraStarts: Map<string, { position: THREE.Vector3; target: THREE.Vector3 }>;
     netCameraEnds: Map<string, { position: THREE.Vector3; target: THREE.Vector3 }>;
-    useAnimationSpecNet: boolean;
-    netZoomStart: number;
-    netZoomEnd: number;
-    netAnimationStartAt: number;
-    netAnimationDurationMs: number;
-    netAnimationZoomActive: boolean;
-    netUpStart: THREE.Vector3;
-    netUpEnd: THREE.Vector3;
-    netUpTemp: THREE.Vector3;
     netSelectionActive: boolean;
     netHoverFaceId: string | null;
     netRootFaceId: string | null;
@@ -196,11 +171,6 @@ class App {
         this.userPresetStorage = this.createUserPresetStorage();
         this.currentMode = 'free';
         this.panelOpen = false;
-        this.netUnfoldGroup = null;
-        this.netUnfoldState = 'closed';
-        this.netUnfoldDuration = 900;
-        this.netUnfoldFaceDuration = 900;
-        this.netUnfoldStagger = 800;
         const yawRight = THREE.MathUtils.degToRad(15);
         const pitchUp = THREE.MathUtils.degToRad(10);
         const baseDir = new THREE.Vector3(
@@ -212,12 +182,6 @@ class App {
         this.defaultCameraTarget = new THREE.Vector3(0, 0, 0);
         this.defaultCameraZoom = 1;
         this.netBoundsPadding = 0.75;
-        this.netUnfoldFaces = [];
-        this.netUnfoldTargetCenter = null;
-        this.netUnfoldPositionTarget = null;
-        this.netUnfoldPreScaleDelay = 320;
-        this.netUnfoldPostScaleDelay = 220;
-        this.netUnfoldScaleReadyAt = null;
         this.netFaceProgress = new Map();
         this.netCameraStarts = new Map();
         this.netCameraEnds = new Map();
@@ -228,15 +192,6 @@ class App {
         this.netAnimationPlayer = new AnimationPlayer({
             dispatch: this.dispatchNetAnimation.bind(this)
         });
-        this.useAnimationSpecNet = true;
-        this.netZoomStart = this.defaultCameraZoom;
-        this.netZoomEnd = this.defaultCameraZoom;
-        this.netAnimationStartAt = 0;
-        this.netAnimationDurationMs = 0;
-        this.netAnimationZoomActive = false;
-        this.netUpStart = new THREE.Vector3(0, 1, 0);
-        this.netUpEnd = new THREE.Vector3(0, 0, -1);
-        this.netUpTemp = new THREE.Vector3(0, 1, 0);
         this.netSelectionActive = false;
         this.netHoverFaceId = null;
         this.netRootFaceId = null;
@@ -394,8 +349,6 @@ class App {
             getNetStateName: () => this.getNetStateName(),
             getNetVisible: () => this.objectModelManager.getNetVisible(),
             getNetStepInfo: () => this.getNetStepInfo(),
-            getAnimationSpecEnabled: () => this.useAnimationSpecNet,
-            setAnimationSpecEnabled: (enabled: boolean) => this.setAnimationSpecEnabled(enabled),
             setNetPlaybackMode: (mode: 'auto' | 'step') => this.setNetPlaybackMode(mode),
             stepNetForward: () => this.stepNetForward(),
             stepNetBackward: () => this.stepNetBackward()
@@ -541,7 +494,7 @@ class App {
             this.cube.applyNetPlan(this.currentNetPlan, 0, this.netFaceProgress);
         }
         if (this.objectModelManager.getNetState().state !== 'closed') {
-            this.clearNetUnfoldGroup();
+            this.closeNetState();
             this.cube.setVisible(true);
         }
         this.objectModelManager.setNetVisible(false);
@@ -584,8 +537,8 @@ class App {
     whenNetFolded(action: () => void) {
         this.netAfterFoldAction = action;
         const playing = this.netAnimationPlayer.isPlaying();
-        // Only a full fold runs the waiting action; unfolding, single steps and the legacy animation do not.
-        if (this.useAnimationSpecNet && this.currentNetPlan) {
+        // Only a full fold runs the waiting action; unfolding and single steps do not.
+        if (this.currentNetPlan) {
             if (playing && this.netAnimationDirection === 'close' && !this.netStepAnimating) return;
             if (!playing && this.objectModelManager.getNetVisible()) {
                 // A pending camera move could otherwise start another fold or unfold step.
@@ -1010,59 +963,6 @@ class App {
         canvas.style.position = 'fixed';
         canvas.style.top = `${messageHeight + modeBarHeight}px`;
         canvas.style.left = `${sidebarWidth + panelOffset}px`;
-        this.updateNetUnfoldScale();
-    }
-
-    logNetUnfoldInvalid(context: string, detail: Record<string, unknown>) {
-        console.error(`[net] ${context}`, detail);
-    }
-
-    updateNetUnfoldScale() {
-        if (!this.netUnfoldGroup) return;
-        const originalScale = this.netUnfoldGroup.scale.clone();
-        const originalQuats = this.netUnfoldFaces.map(face => face.pivot.quaternion.clone());
-        this.netUnfoldFaces.forEach(face => face.pivot.quaternion.copy(face.endQuat));
-        this.netUnfoldGroup.scale.setScalar(1);
-        this.netUnfoldGroup.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(this.netUnfoldGroup);
-        const center = new THREE.Vector3();
-        box.getCenter(center);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        if (!Number.isFinite(size.x) || !Number.isFinite(size.y) || !Number.isFinite(size.z) || size.x <= 0 || size.y <= 0) {
-            this.logNetUnfoldInvalid('invalid net bounds', {
-                size: { x: size.x, y: size.y, z: size.z },
-                faceCount: this.netUnfoldFaces.length,
-                groupChildren: this.netUnfoldGroup.children.length
-            });
-            this.netUnfoldFaces.forEach((face, idx) => face.pivot.quaternion.copy(originalQuats[idx]));
-            this.netUnfoldGroup.scale.copy(originalScale);
-            this.netUnfoldGroup.updateMatrixWorld(true);
-            return;
-        }
-        this.netUnfoldFaces.forEach((face, idx) => face.pivot.quaternion.copy(originalQuats[idx]));
-        this.netUnfoldGroup.scale.copy(originalScale);
-        this.netUnfoldGroup.updateMatrixWorld(true);
-        const viewWidth = this.camera.right - this.camera.left;
-        const viewHeight = this.camera.top - this.camera.bottom;
-        if (size.x <= 0 || size.y <= 0) return;
-        const scale = Math.min(viewWidth / size.x, viewHeight / size.y) * 0.85;
-        const scaleTarget = Math.min(1, scale);
-        if (!Number.isFinite(scaleTarget)) {
-            this.logNetUnfoldInvalid('invalid net scale target', {
-                scaleTarget,
-                scale,
-                viewWidth,
-                viewHeight,
-                size: { x: size.x, y: size.y, z: size.z }
-            });
-            return;
-        }
-        this.netUnfoldTargetCenter = center.clone();
-        this.netUnfoldPositionTarget = new THREE.Vector3(-center.x, -center.y, 0);
-        this.setNetAnimationState({
-            scaleTarget
-        });
     }
 
     handlePanelOpenChange(open: boolean) {
@@ -1450,27 +1350,10 @@ class App {
         this.ui.showMessage('ユーザープリセットを削除しました。', 'success');
     }
 
-    // Removed legacy netUnfoldGroup methods: updateNetOverlayDisplay, updateNetLabelDisplay, updateNetLabelScale
-
     resetNetAnimationCaches() {
         this.netFaceProgress.clear();
         this.netCameraStarts.clear();
         this.netCameraEnds.clear();
-        this.netAnimationStartAt = 0;
-        this.netAnimationDurationMs = 0;
-        this.netAnimationZoomActive = false;
-        this.netZoomStart = this.defaultCameraZoom;
-        this.netZoomEnd = this.defaultCameraZoom;
-    }
-
-    setAnimationSpecEnabled(enabled: boolean) {
-        this.useAnimationSpecNet = enabled;
-        if (!enabled && this.netAnimationPlayer.isPlaying()) {
-            this.netAnimationPlayer.stop();
-            this.resetNetAnimationCaches();
-            // The stopped fold no longer completes, so its waiting action would be lost.
-            this.runNetAfterFoldAction();
-        }
     }
 
     dispatchNetAnimation(
@@ -1516,8 +1399,6 @@ class App {
                 const t = Math.max(0, Math.min(1, progress));
                 this.camera.position.lerpVectors(start.position, end.position, t);
                 this.controls.target.lerpVectors(start.target, end.target, t);
-                this.netUpTemp.copy(this.netUpStart).lerp(this.netUpEnd, t).normalize();
-                this.camera.up.copy(this.netUpTemp);
                 this.camera.lookAt(this.controls.target);
                 return;
             }
@@ -1532,24 +1413,16 @@ class App {
         }
     }
 
-    buildNetAnimationSpec(direction: 'open' | 'close') {
+    buildNetAnimationSpec() {
         if (!this.currentNetPlan) return null;
         const cameraPosition = { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z };
         const cameraTarget = { x: this.controls.target.x, y: this.controls.target.y, z: this.controls.target.z };
-        const faceCount = Math.max(0, this.currentNetPlan.faceOrder.length - 1);
-        const faceDurationSec = this.getNetFaceDurationMs() / 1000;
-        const staggerSec = this.getNetStaggerMs() / 1000;
-        const totalDurationSec = faceCount <= 1
-            ? faceDurationSec
-            : faceDurationSec + (faceCount - 1) * staggerSec;
-        const cameraDelaySec = 0;
-        const cameraDurationSec = 0.01;
         return this.netManager.buildUnfoldAnimationSpec(this.currentNetPlan, {
             startAtSec: 0,
-            faceDurationSec,
-            staggerSec,
-            cameraStartAtSec: cameraDelaySec,
-            cameraDurationSec,
+            faceDurationSec: NET_FACE_DURATION_SEC,
+            staggerSec: NET_FACE_STAGGER_SEC,
+            cameraStartAtSec: 0,
+            cameraDurationSec: 0.01,
             cameraPosition,
             cameraTarget
         });
@@ -1672,8 +1545,6 @@ class App {
             state: direction === 'open' ? 'opening' : 'closing',
             progress: this.getNetStepProgress(this.netStepIndex)
         });
-        const baseDurationMs = this.netUnfoldFaceDuration > 0 ? this.netUnfoldFaceDuration : 900;
-        const durationSec = baseDurationMs / 1000;
         const spec = {
             id: 'net-step',
             version: 1,
@@ -1681,7 +1552,7 @@ class App {
                 {
                     id: `net-step-${faceId}`,
                     at: 0,
-                    duration: durationSec,
+                    duration: NET_FACE_DURATION_SEC,
                     ease: 'easeOutCubic',
                     action: 'rotateFace',
                     targets: { type: 'netFaces', ids: [faceId] },
@@ -1732,12 +1603,6 @@ class App {
     applyNetStateFromModel() {
         const state = this.objectModelManager.getNetState();
         if (!state) return;
-        this.netUnfoldState = state.state;
-        if (state.duration > 0) this.netUnfoldDuration = state.duration;
-        if (state.faceDuration > 0) this.netUnfoldFaceDuration = state.faceDuration;
-        if (state.stagger > 0) this.netUnfoldStagger = state.stagger;
-        if (state.preScaleDelay > 0) this.netUnfoldPreScaleDelay = state.preScaleDelay;
-        if (state.postScaleDelay > 0) this.netUnfoldPostScaleDelay = state.postScaleDelay;
         const playbackUpdate: { playbackMode?: ObjectNetState['playbackMode']; stepIndex?: number } = {};
         if (state.playbackMode) {
             playbackUpdate.playbackMode = state.playbackMode;
@@ -1751,50 +1616,13 @@ class App {
         });
     }
 
-    setNetAnimationState(partial: {
-        state?: ObjectNetState['state'];
-        progress?: number;
-        duration?: number;
-        faceDuration?: number;
-        stagger?: number;
-        scale?: number;
-        scaleTarget?: number;
-        startAt?: number;
-        preScaleDelay?: number;
-        postScaleDelay?: number;
-        playbackMode?: ObjectNetState['playbackMode'];
-        stepIndex?: number;
-        camera?: {
-            startPos: THREE.Vector3 | null;
-            startTarget: THREE.Vector3 | null;
-            endPos: THREE.Vector3 | null;
-            endTarget: THREE.Vector3 | null;
-        };
-    }) {
-        const current = this.objectModelManager.getNetState();
-        this.objectModelManager.syncNetState({
-            animation: {
-                ...current,
-                ...partial
-            }
-        });
+    setNetAnimationState(partial: Partial<ObjectNetState>) {
+        this.objectModelManager.syncNetState({ animation: partial });
     }
 
-    clearNetUnfoldGroup() {
-        // No-op or cleanup if needed, but netUnfoldGroup is removed
-        this.setNetAnimationState({
-            state: 'closed',
-            progress: 0,
-            camera: {
-                startPos: null,
-                startTarget: null,
-                endPos: null,
-                endTarget: null
-            }
-        });
+    closeNetState() {
+        this.setNetAnimationState({ state: 'closed', progress: 0 });
         this.resetNetStepState();
-        this.netUnfoldTargetCenter = null;
-        this.netUnfoldPositionTarget = null;
         this.camera.zoom = this.defaultCameraZoom;
         this.camera.updateProjectionMatrix();
     }
@@ -1811,70 +1639,7 @@ class App {
         });
     }
 
-    getNetAnimationTotalDurationSec() {
-        if (!this.currentNetPlan) return 0;
-        const faceCount = Math.max(0, this.currentNetPlan.faceOrder.length - 1);
-        const faceDurationSec = this.getNetFaceDurationMs() / 1000;
-        const staggerSec = this.getNetStaggerMs() / 1000;
-        if (faceCount <= 1) return faceDurationSec;
-        return faceDurationSec + (faceCount - 1) * staggerSec;
-    }
-
-    getNetFaceDurationMs() {
-        return this.netUnfoldFaceDuration > 0 ? this.netUnfoldFaceDuration : 900;
-    }
-
-    getNetStaggerMs() {
-        return this.netUnfoldStagger > 0 ? this.netUnfoldStagger : 800;
-    }
-
-    prepareNetAnimationZoom(direction: 'open' | 'close', enableZoom = true) {
-        if (!this.currentNetPlan) return;
-        const currentUp = this.camera.up.clone();
-        this.netUpStart.copy(currentUp);
-        this.netUpEnd.copy(currentUp);
-        if (!enableZoom) {
-            this.netZoomStart = this.camera.zoom;
-            this.netZoomEnd = this.camera.zoom;
-            this.netAnimationDurationMs = 0;
-            this.netAnimationZoomActive = false;
-            return;
-        }
-        const openProgress = new Map<string, number>();
-        this.currentNetPlan.faceOrder.forEach((faceId) => {
-            if (faceId === this.currentNetPlan!.rootFaceId) return;
-            openProgress.set(faceId, 1);
-        });
-        const closedBounds = this.computeNetBoundsForProgress(undefined, 0);
-        const openBounds = this.computeNetBoundsForProgress(openProgress, 0);
-        const currentPosition = this.camera.position.clone();
-        const currentTarget = this.controls.target.clone();
-        const startBounds = openBounds;
-        const endBounds = direction === 'open' ? openBounds : closedBounds;
-        const startCam = { position: currentPosition, target: currentTarget, up: currentUp };
-        const endCam = { position: currentPosition, target: currentTarget, up: currentUp };
-        const startZoom = startBounds
-            ? this.computeZoomForBounds(startBounds, startCam.position, startCam.target, startCam.up)
-            : this.defaultCameraZoom;
-        const endZoom = endBounds
-            ? this.computeZoomForBounds(endBounds, endCam.position, endCam.target, endCam.up)
-            : this.defaultCameraZoom;
-        this.netZoomStart = startZoom;
-        this.netZoomEnd = endZoom;
-        this.camera.zoom = this.netZoomStart;
-        this.camera.updateProjectionMatrix();
-        this.netUpStart.copy(currentUp);
-        this.netUpEnd.copy(currentUp);
-        this.netAnimationStartAt = performance.now();
-        this.netAnimationDurationMs = this.getNetAnimationTotalDurationSec() * 1000;
-        this.netAnimationZoomActive = this.netAnimationDurationMs > 0;
-    }
-
     startNetUnfold() {
-        if (!this.useAnimationSpecNet) {
-            this.startNetUnfoldLegacy();
-            return;
-        }
         if (this.netAnimationPlayer.isPlaying()) return;
         this.isCameraAnimating = false;
         this.cameraTargetPosition = null;
@@ -1890,8 +1655,7 @@ class App {
             playbackMode: 'auto',
             stepIndex: 0
         });
-        this.prepareNetAnimationZoom('open', false);
-        const spec = this.buildNetAnimationSpec('open');
+        const spec = this.buildNetAnimationSpec();
         if (!spec) return;
         this.netAnimationPlayer.play(spec, () => {
             this.updateNetPlaybackState();
@@ -1899,10 +1663,6 @@ class App {
     }
 
     startNetFold() {
-        if (!this.useAnimationSpecNet) {
-            this.startNetFoldLegacy();
-            return;
-        }
         if (this.netAnimationPlayer.isPlaying()) return;
         this.isCameraAnimating = false;
         this.cameraTargetPosition = null;
@@ -1913,8 +1673,7 @@ class App {
             if (faceId === this.currentNetPlan!.rootFaceId) return;
             this.netFaceProgress.set(faceId, 1);
         });
-        this.prepareNetAnimationZoom('close', false);
-        const spec = this.buildNetAnimationSpec('close');
+        const spec = this.buildNetAnimationSpec();
         if (!spec) return;
         this.netAnimationPlayer.play(spec, () => {
             this.objectModelManager.setNetVisible(false);
@@ -1943,153 +1702,6 @@ class App {
             });
             this.updateNetPlaybackState();
         });
-    }
-
-    startNetUnfoldLegacy() {
-        const netState = this.objectModelManager.getNetState();
-        if (netState.state === 'opening' || netState.state === 'open' || netState.state === 'prescale') return;
-        this.isCameraAnimating = false;
-        this.cameraTargetPosition = null;
-
-        const startAt = performance.now();
-        this.cube.setVisible(true);
-        this.cutter.setVisible(false);
-        this.highlightMarker.visible = false;
-        this.snappedPointInfo = null;
-        const pose = this.getNetCameraPose();
-        const endPos = pose ? pose.topPosition.clone() : new THREE.Vector3(0, this.cube.size * 3, 0);
-        const endTarget = pose ? pose.center.clone() : new THREE.Vector3(0, 0, 0);
-        const camera = {
-            startPos: this.camera.position.clone(),
-            startTarget: this.controls.target.clone(),
-            endPos,
-            endTarget
-        };
-        this.netUnfoldScaleReadyAt = null;
-
-        const nextState = this.objectModelManager.getNetState();
-        const faceDuration = nextState.faceDuration || this.netUnfoldFaceDuration;
-        const stagger = nextState.stagger || this.netUnfoldStagger;
-        const faceCount = this.currentNetPlan ? Math.max(0, this.currentNetPlan.faceOrder.length - 1) : 0;
-        const totalDuration = faceCount <= 1
-            ? faceDuration
-            : faceDuration + (faceCount - 1) * stagger;
-        const duration = Math.max(nextState.duration || this.netUnfoldDuration, totalDuration);
-        this.setNetAnimationState({
-            state: 'prescale',
-            progress: 0,
-            duration,
-            faceDuration,
-            stagger,
-            scale: 1,
-            scaleTarget: nextState.scaleTarget,
-            preScaleDelay: nextState.preScaleDelay,
-            postScaleDelay: nextState.postScaleDelay,
-            startAt,
-            playbackMode: 'auto',
-            stepIndex: 0,
-            camera
-        });
-    }
-
-    startNetFoldLegacy() {
-        const netState = this.objectModelManager.getNetState();
-        if (netState.state === 'closed' || netState.state === 'closing' || netState.state === 'prescale') return;
-        this.isCameraAnimating = false;
-        this.cameraTargetPosition = null;
-        const duration = netState.duration || this.netUnfoldDuration;
-        const startAt = performance.now() - (1 - netState.progress) * duration;
-        const camera = {
-            startPos: this.camera.position.clone(),
-            startTarget: this.controls.target.clone(),
-            endPos: this.defaultCameraPosition.clone(),
-            endTarget: this.defaultCameraTarget.clone()
-        };
-        this.netUnfoldScaleReadyAt = null;
-        this.setNetAnimationState({
-            state: 'closing',
-            progress: netState.progress,
-            duration,
-            faceDuration: netState.faceDuration || this.netUnfoldFaceDuration,
-            stagger: netState.stagger || this.netUnfoldStagger,
-            scale: netState.scale,
-            scaleTarget: netState.scaleTarget,
-            preScaleDelay: netState.preScaleDelay,
-            postScaleDelay: netState.postScaleDelay,
-            startAt,
-            camera
-        });
-    }
-
-    updateNetUnfoldAnimation() {
-        if (this.useAnimationSpecNet) return;
-        const netState = this.objectModelManager.getNetState();
-        if (netState.state === 'closed' || netState.state === 'open' || netState.state === 'prescale' || netState.state === 'postscale') return;
-        if (netState.duration <= 0 || netState.faceDuration <= 0) return;
-        const elapsed = performance.now() - netState.startAt;
-        if (elapsed < 0 && netState.state === 'opening') {
-            return;
-        }
-        const duration = netState.duration;
-        const faceDuration = netState.faceDuration;
-        const progress = Math.min(1, elapsed / duration);
-        const netProgress = netState.state === 'opening' ? progress : 1 - progress;
-
-        // NEW: Apply structural unfolding to the dynamic renderer
-        if (this.currentNetPlan) {
-            this.cube.applyNetPlan(this.currentNetPlan, netProgress);
-        }
-
-        if (netState.camera && netState.camera.startPos && netState.camera.endPos && netState.camera.startTarget && netState.camera.endTarget) {
-            const cameraT = progress;
-            const cameraEased = cameraT < 0.5
-                ? 2 * cameraT * cameraT
-                : 1 - Math.pow(-2 * cameraT + 2, 2) / 2;
-            this.camera.position.lerpVectors(netState.camera.startPos!, netState.camera.endPos!, cameraEased);
-            this.controls.target.lerpVectors(netState.camera.startTarget!, netState.camera.endTarget!, cameraEased);
-            if (netState.state === 'opening') {
-                this.camera.up.set(0, 0, -1);
-            } else {
-                this.camera.up.set(0, 1, 0);
-            }
-            this.camera.lookAt(this.controls.target);
-        }
-
-        let nextState: ObjectNetState['state'] = netState.state;
-        if (progress >= 1) {
-            if (netState.state === 'opening') {
-                nextState = 'open';
-            } else {
-                nextState = 'postscale';
-                this.setNetAnimationState({ startAt: performance.now() + netState.postScaleDelay });
-            }
-        }
-        this.setNetAnimationState({
-            state: nextState,
-            progress: netProgress,
-            duration,
-            faceDuration,
-            scale: netState.scale,
-            scaleTarget: nextState === 'postscale' ? 1 : netState.scaleTarget,
-            preScaleDelay: netState.preScaleDelay,
-            postScaleDelay: netState.postScaleDelay
-        });
-    }
-
-    updateNetCameraZoom() {
-        if (!this.objectModelManager.getNetVisible()) return;
-        if (!this.netAnimationZoomActive || this.netAnimationDurationMs <= 0) return;
-        const elapsed = performance.now() - this.netAnimationStartAt;
-        const t = Math.max(0, Math.min(1, elapsed / this.netAnimationDurationMs));
-        const eased = t < 0.5
-            ? 2 * t * t
-            : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        const zoom = this.netZoomStart + (this.netZoomEnd - this.netZoomStart) * eased;
-        this.camera.zoom = zoom;
-        this.camera.updateProjectionMatrix();
-        if (t >= 1) {
-            this.netAnimationZoomActive = false;
-        }
     }
 
     computeNetBounds() {
@@ -2657,19 +2269,10 @@ class App {
             this.netRootFaceId = null;
             return;
         }
-        if (!this.useAnimationSpecNet) {
-            this.objectModelManager.setNetVisible(false);
-            if (typeof (globalThis as any).__setNetVisible === 'function') {
-                (globalThis as any).__setNetVisible(false);
-            }
-            this.netManager.hide();
-            this.startNetFoldLegacy();
-        } else {
-            if (typeof (globalThis as any).__setNetVisible === 'function') {
-                (globalThis as any).__setNetVisible(false);
-            }
-            this.startNetFoldWithPreCamera();
+        if (typeof (globalThis as any).__setNetVisible === 'function') {
+            (globalThis as any).__setNetVisible(false);
         }
+        this.startNetFoldWithPreCamera();
         this.netRootFaceId = null;
     }
 
@@ -2842,69 +2445,9 @@ class App {
             }
         }
         
-        let netState = this.objectModelManager.getNetState();
-        if (netState.state !== 'closed') {
-            if (!Number.isFinite(netState.scaleTarget) || !Number.isFinite(netState.scale)) {
-                this.logNetUnfoldInvalid('invalid net animation state', {
-                    state: netState.state,
-                    scale: netState.scale,
-                    scaleTarget: netState.scaleTarget
-                });
-                return;
-            }
-            const scaleReady = netState.state !== 'postscale' || (performance.now() - netState.startAt) >= 0;
-            let nextScale = netState.scale;
-            if (Math.abs(netState.scaleTarget - netState.scale) > 0.001) {
-                if (scaleReady) {
-                    const speed = netState.state === 'prescale' ? 0.08 : 0.15;
-                    nextScale = netState.scale + (netState.scaleTarget - netState.scale) * speed;
-                }
-            } else {
-                nextScale = netState.scaleTarget;
-            }
-            
-            // Note: netUnfoldGroup scale was handled here. In new pipeline, we might want to scale the whole Cube?
-            // For now, let's keep the logic if we decide to scale the cube during net view.
-            
-            if (netState.state === 'prescale') {
-                if (Math.abs(netState.scaleTarget - nextScale) <= 0.001) {
-                    if (!this.netUnfoldScaleReadyAt) {
-                        this.netUnfoldScaleReadyAt = performance.now();
-                    }
-                    if (performance.now() - this.netUnfoldScaleReadyAt >= netState.preScaleDelay) {
-                        this.netUnfoldScaleReadyAt = null;
-                        const startAt = performance.now();
-                        this.setNetAnimationState({ state: 'opening', progress: 0, startAt });
-                        netState = { ...netState, state: 'opening', progress: 0, startAt };
-                    }
-                } else {
-                    this.netUnfoldScaleReadyAt = null;
-                }
-            }
-            if (netState.state === 'postscale' && scaleReady && Math.abs(netState.scaleTarget - nextScale) <= 0.001) {
-                this.clearNetUnfoldGroup();
-                this.cube.setVisible(true);
-                this.cutter.setVisible(true);
-                this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
-                const display = this.objectModelManager.getDisplayState();
-                this.cutter.setTransparency(display.cubeTransparent);
-                this.controls.update();
-            }
-            if (netState.state !== 'closed') {
-                this.setNetAnimationState({
-                    state: netState.state,
-                    progress: netState.progress,
-                    duration: netState.duration,
-                    faceDuration: netState.faceDuration,
-                    scale: nextScale,
-                    scaleTarget: netState.scaleTarget,
-                    preScaleDelay: netState.preScaleDelay,
-                    postScaleDelay: netState.postScaleDelay
-                });
-            }
-        }
-        this.updateNetUnfoldAnimation();
-        this.updateNetCameraZoom();
+        // A full fold requested between steps reports no change of its own, so the step controls
+        // would stay enabled while it plays.
+        if (this.objectModelManager.getNetState().state !== 'closed') this.updateNetStepUi();
         if (this.netPreCameraActive) {
             const elapsed = performance.now() - this.netPreCameraStartAt;
             const t = Math.max(0, Math.min(1, elapsed / this.netPreCameraDurationMs));

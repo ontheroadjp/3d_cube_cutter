@@ -56,8 +56,6 @@ type Engine = {
     stepCount: number;
     isPlaying: boolean;
   };
-  getAnimationSpecEnabled?: () => boolean;
-  setAnimationSpecEnabled?: (enabled: boolean) => void;
   setNetPlaybackMode?: (mode: 'auto' | 'step') => void;
   stepNetForward?: () => void;
   stepNetBackward?: () => void;
