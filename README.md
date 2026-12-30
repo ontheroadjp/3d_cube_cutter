@@ -44,7 +44,7 @@ Run `npm install`, then:
 - `npm run build` to bundle the app into `dist/` (`npm run preview` serves `dist/` locally)
 - `npm run typecheck` to run TypeScript type checking
 - `npm test` to run Vitest unit/integration tests
-- `npm run test:browser` to check startup with external JS blocked, then test touch and mouse selection in headless Chrome against `dist/`
+- `npm run test:browser` to check startup with external JS blocked, then test touch and mouse selection and net folding in headless Chrome against `dist/`
 
 ## Usage
 
