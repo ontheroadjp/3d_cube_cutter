@@ -2,6 +2,9 @@
 
 # 10 Net (Unfold) Specification
 
+Status: Active
+Summary: 面を1つずつ回転させて展開図へ開く機能の仕様。
+
 本ドキュメントは object_3d_model における **Net（展開）** を定義する。
 Net は「多面体の面を共有辺（ヒンジ）を軸として順番に回転させ、展開図の状態へ遷移させる」機能である。
 

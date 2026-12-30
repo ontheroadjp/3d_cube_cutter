@@ -1,5 +1,8 @@
 # AnimationSpec Samples
 
+Status: Active
+Summary: AnimationSpec のサンプルとテンプレートの一覧と使い方。
+
 このディレクトリは AnimationSpec のサンプル/テンプレートをまとめる場所です。
 
 ## Files

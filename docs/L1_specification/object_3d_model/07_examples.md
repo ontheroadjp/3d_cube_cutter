@@ -2,6 +2,9 @@
 
 # 07 Examples
 
+Status: Active
+Summary: ID と切断・展開の入力の具体例。
+
 本ドキュメントはIDや入力（Cut/Net）の具体例を示す。
 
 ---

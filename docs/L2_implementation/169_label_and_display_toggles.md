@@ -1,5 +1,8 @@
 # 169 label and display toggles
 
+Status: Active
+Summary: ラベルと表示の切り替えを整えた変更の実装記録（変更時点の内容）。
+
 - 実装(技術)について
   - 頂点ラベルは buildCubeStructure に fallbackLabelMap を渡し、A-H の既定ラベルを付与するようにした。
   - 面ラベルは FaceID から前/後/上/下/左/右をマッピングし、切断面は「切断面」として表示。

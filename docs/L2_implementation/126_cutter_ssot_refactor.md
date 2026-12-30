@@ -1,5 +1,8 @@
 # #126 Cutterクラス of SSOT完全対応とAdapter排除
 
+Status: Active
+Summary: Cutter が SSOT を直接使うようにした変更の実装記録（変更時点の内容）。
+
 ## 1. 実装(技術)について
 
 ### 1.1 Adapterの完全廃止

@@ -1,5 +1,8 @@
 # 172 face color theme
 
+Status: Active
+Summary: 面の色のテーマを加えた変更の実装記録（変更時点の内容）。
+
 - 実装(技術)について
   - DisplayState に faceColorTheme を追加し、UIManager/React サイドパネルからテーマを切替可能にした。
   - Cube 側でテーマ別パレットと向かい面グルーピングを行い、同一色を保証しつつ既存のハッシュ色選択も維持した。

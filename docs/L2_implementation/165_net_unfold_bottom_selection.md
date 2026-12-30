@@ -1,5 +1,8 @@
 # 165 Net Unfold Bottom Selection
 
+Status: Active
+Summary: 展開の基準面を選べるようにした変更の実装記録（変更時点の内容）。
+
 ## 実装(技術)について
 - 底面選択は既存の raycaster を流用し、faceMeshes を直接ヒットテストすることで構造主導の選択を維持した
 - NetPlan 生成時に rootFaceId を渡し、BFS 展開順の起点を固定した

@@ -1,5 +1,8 @@
 # 06 Constraints (Recommended)
 
+Status: Active
+Summary: 立体モデルを単純で堅牢に保つための推奨制約。
+
 本ドキュメントは、object_3d_model をシンプルかつ堅牢に保つための推奨制約を定義する。
 中学受験〜中学数学の範囲を安定に扱うことを優先し、必要十分な制約を置く。
 

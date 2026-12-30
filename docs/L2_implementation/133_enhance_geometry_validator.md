@@ -1,5 +1,8 @@
 # #133 幾何学検証の堅牢化
 
+Status: Active
+Summary: GeometryValidator を ID と有向辺で検証する変更の実装記録（変更時点の内容）。
+
 ## 実装について
 - GeometryValidator を ID ベース of トポロジー検証（有向エッジ）に完全移行。
 - 座標解決を通じた幾何的妥当性（面積、平面性）の検証を追加。

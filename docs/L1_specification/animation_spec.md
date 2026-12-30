@@ -2,6 +2,9 @@
 
 # AnimationSpec Specification (L1)
 
+Status: Active
+Summary: アニメーションを JSON で宣言的に定義する AnimationSpec の仕様。
+
 本ドキュメントは、アニメーション効果（現行の展開含む）を JSON で宣言的に管理するための
 AnimationSpec 仕様を定義する。
 AnimationSpec は UI/演出のための仕様であり、SSOT の構造情報を変更しない。
@@ -255,17 +258,16 @@ type TargetRef =
 
 ## 10. 現行演出の棚卸し（Spike #155）
 
-### 10.1 net 展開（main.ts / Cube.ts）
+### 10.1 net 展開（js/net/NetController.ts / js/Cube.ts）
 - 面の回転: `Cube.applyNetPlan()` がヒンジ軸を算出し、`progress` で回転量を補間
-- カメラ移動: 展開開始/終了で `moveCamera` 相当の補間
-- スケール調整: 展開後の AABB を元に `scaleTarget` を算出し、prescale/postscale を挟む
+- カメラ移動: 展開の前に、基準面が決まった向きになる位置へ補間し、展開後の全体が収まるズームへ変える
 - 表示制御: net 表示の ON/OFF と face 表示の切替
 
-### 10.2 学習モード（main.ts）
+### 10.2 学習モード（js/learning/LearningController.ts）
 - 切断線のガイド描画: 線分を時間補間して伸ばす（duration 固定）
 - マーカー/ヒント表示: 即時切替（アニメ無し）
 
-### 10.3 サイド UI（index.html / main.ts）
+### 10.3 サイド UI（index.html / js/app/ViewportLayout.ts）
 - パネル開閉: CSS の transform/opacity transition
 - レイアウト移動: JS で panel offset を ease 補間
 
@@ -273,10 +275,10 @@ type TargetRef =
 
 ## 11. Timeline で表現が難しい点（Spike #155）
 
-- **事前計算依存**: net の `scaleTarget` は展開後 AABB に依存し、再生前に幾何計算が必要
-- **状態遷移**: prescale/postscale のように「条件達成後に次状態へ移る」ロジックが必要
+- **事前計算依存**: net のズームは展開後 AABB に依存し、再生前に幾何計算が必要
+- **状態遷移**: カメラの移動が終わってから展開へ進むような「条件達成後に次状態へ移る」ロジックが必要
 - **ジオメトリ依存**: 展開回転は dihedral angle と向き判定が必要（Resolver 参照）
-- **同時進行**: カメラ・回転・スケールの並行制御を timeline で扱う必要
+- **同時進行**: カメラと回転の並行制御を timeline で扱う必要
 
 補足：
 - AnimationSpec は **入力**であり、必要な派生計算は Player 側で行う

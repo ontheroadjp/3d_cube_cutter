@@ -2,6 +2,9 @@
 
 # 09 Derived Layer Specification (Geometry / Resolved / CutPlane)
 
+Status: Active
+Summary: SSOT から再計算できる派生情報の層の定義。
+
 本ドキュメントは object_3d_model における **Derived Layer（派生情報）** を定義する。
 Derived Layer は SSOT から計算される **再計算可能な派生情報**であり、唯一の正ではない。
 

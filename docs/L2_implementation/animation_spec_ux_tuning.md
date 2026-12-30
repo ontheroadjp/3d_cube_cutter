@@ -1,5 +1,8 @@
 # AnimationSpec UX Tuning Guidelines
 
+Status: Active
+Summary: 展開アニメーションの速さ・間隔・カメラを学習向けに調整する方針。
+
 本ドキュメントは AnimationSpec を用いた展開アニメの UX 調整方針をまとめる。
 学習用途であることを最優先とし、理解を妨げる演出を避ける。
 

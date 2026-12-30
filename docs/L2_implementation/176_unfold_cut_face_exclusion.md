@@ -1,5 +1,8 @@
 # 176 unfold cut face exclusion
 
+Status: Active
+Summary: 展開の対象から切断面を除いた変更の実装記録（変更時点の内容）。
+
 - 実装(技術)について
   - NetPlan 生成時に cutFace を除外できるよう `excludeFaceIds` を追加し、adjacency をフィルタして hinges/faceOrder を構築した。
   - Net 展開時の選択で cutFace を除外し、底面選択の対象から外した。

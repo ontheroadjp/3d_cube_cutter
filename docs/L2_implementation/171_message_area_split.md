@@ -1,5 +1,8 @@
 # 171 message area split
 
+Status: Active
+Summary: メッセージ領域と 3D 表示を分けた変更の実装記録（変更時点の内容）。
+
 - 実装(技術)について
   - message area を上部 40% 高さで固定し、alert/explanation をその領域へ移動。
   - Canvas は message area 分だけ下げて描画し、3D 表示との重なりを回避。

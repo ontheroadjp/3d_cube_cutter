@@ -1,5 +1,8 @@
 # 166 net unfold step playback ui
 
+Status: Active
+Summary: 展開のステップ再生を加えた変更の実装記録（変更時点の内容）。
+
 - 実装(技術)について
   - NetPlan の faceOrder から rootFace を除外し、hinge を持つ面のみをステップ対象にした。
   - stepIndex を NetDerived.animation に保持し、AnimationPlayer で 1面ずつ開閉する。
