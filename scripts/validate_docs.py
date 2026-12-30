@@ -10,6 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS_DIR = ROOT / "docs"
+# Only the user edits L0 documents, and this one has no header. Its links are still checked.
+HEADER_EXEMPT = {DOCS_DIR / "L0_philosophy" / "phylosophy.md"}
 
 
 @dataclass(frozen=True)
@@ -121,7 +123,7 @@ def main() -> int:
     for path in md_paths:
         if path.name == "DOCS_INDEX.md":
             continue
-        if not has_status_summary(path):
+        if path not in HEADER_EXEMPT and not has_status_summary(path):
             problems.append(Problem(path, "Missing Status/Summary header near top"))
 
         text = read_text(path)
