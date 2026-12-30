@@ -17,11 +17,11 @@ UI (React) --globalThis.__engine--> App --> CutService --> Cutter / computeCutSt
                          Cube / Cutter / NetManager の表示
 ```
 
-根拠: 組み立て `main.ts:327-354`、初期化 `main.ts:357-417`、通知の処理 `main.ts:419-453`
+根拠: 組み立て `main.ts:333-360`、初期化 `main.ts:363-428`、通知の処理 `main.ts:430-473`
 
 UI とエンジンは import で直接結ばず、`globalThis` 上の関数で接続する。
 
-- UI → エンジン: `globalThis.__engine` のメソッド（根拠: `main.ts:361-400`）
+- UI → エンジン: `globalThis.__engine` のメソッド（根拠: `main.ts:367-411`）
 - エンジン → UI: `__setExplanation`、`__setUiMode`、`__setNetVisible` など、React 側が登録する関数（根拠: `js/ui/reactApp.ts:83-92`、`js/ui/side_panel.ts:260-268`）
 
 `__engine` の型は UI 側の2ファイルに重複して定義され、メソッドはすべて省略可能である。そのため、API の変更漏れは型チェックだけでは検出しきれない（根拠: `js/ui/reactApp.ts:16-63`、`js/ui/side_panel.ts:6-51`）。
@@ -39,7 +39,9 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 座標は `ssot` に含めない。座標を正にすると誤差で構造が崩れるため、必要なときに `GeometryResolver` が ID から計算する（根拠: `js/geometry/GeometryResolver.ts:52-72`）。
 
-`ObjectModelManager` が更新と通知を担い、`SSOT_UPDATED`、`CUT_RESULT_UPDATED`、`NET_DERIVED_UPDATED`、`ERROR` などを発行する。表示や 3D 展開の対象立体は `getActiveSolid()`、2D 展開図用の残存元面ビューは `getNetDisplaySolid()` で取得する（根拠: `js/model/objectModelManager.ts:69-74`、`js/model/objectModelManager.ts:364-401`）。
+`ObjectModelManager` が更新と通知を担い、`SSOT_UPDATED`、`CUT_RESULT_UPDATED`、`NET_DERIVED_UPDATED`、`ERROR` などを発行する。表示や 3D 展開の対象立体は `getActiveSolid()`、2D 展開図用の残存元面ビューは `getNetDisplaySolid()` で取得する（根拠: `js/model/objectModelManager.ts:69-74`、`js/model/objectModelManager.ts:388-423`）。
+
+頂点名は `ssot` ではなく `presentation` が持つ。頂点名の変更は `refreshVertexLabels` で反映し、モデルを作り直さないため切断と展開の状態を保つ（根拠: `js/model/objectModelManager.ts:140-158`）。
 
 ## 構造 ID
 
@@ -57,33 +59,37 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 ## 切断
 
-1. canvas 上で始まった主ボタン操作を window の Pointer Events で追跡する。開始位置から 10 CSS px を超える移動・複数指操作・キャンセルでは選択しない。基準面選択中は面を選ぶ。それ以外では切断モードかつ自由操作時だけ点を追加する（根拠: `main.ts:513-526,846-862`、`js/interaction/touchPicking.ts:1-34`）。
-2. タッチは終了位置から 22 CSS px 以内の最も近い頂点、なければ辺を選ぶ。最短距離との差が 1 CSS px 未満なら手前を優先する。マウス・ペンは Raycaster を使う。辺上では始点からの長さを整数に丸める。一直線上の3点は拒否し、有効な3点目で切断する（根拠: `main.ts:821-958`、`js/interaction/touchPicking.ts:35-64`）。
+1. canvas 上で始まった主ボタン操作を window の Pointer Events で追跡する。開始位置から 10 CSS px を超える移動・複数指操作・キャンセルでは選択しない。基準面選択中は面を選ぶ。それ以外では切断モードかつ自由操作時だけ点を追加する（根拠: `main.ts:518-531,864-880`、`js/interaction/touchPicking.ts:1-34`）。
+2. タッチは終了位置から 22 CSS px 以内の最も近い頂点、なければ辺を選ぶ。最短距離との差が 1 CSS px 未満なら手前を優先する。マウス・ペンは Raycaster を使う。辺上では、1 cm 刻み・1/3・1/2・2/3・両端のうち最も近い点に吸着し、ID と座標を同じ整数比から求める。両端は頂点として扱う。一直線上の3点は拒否し、有効な3点目で切断する（根拠: `main.ts:839-983`、`js/geometry/measurement.ts:28-47`、`js/interaction/touchPicking.ts:35-64`）。
 3. `computeCutState`（`js/cutter/CutComputation.ts`）が `js/geometry/rational.ts` の `BigInt` 厳密有理数演算（epsilon・1/1000 丸めなし）を用いて、正規化座標上で平面・頂点の表裏・既約分数の辺交点・クリップ済み元面・未対半辺サイクルからの断面多角形・隣接関係を一括計算する。一直線上または立体内部を分割しない平面（既存面と一致する場合など）や `Number.MAX_SAFE_INTEGER` を超える分数は `null` を返す（根拠: `js/cutter/CutComputation.ts:231-538`、`js/geometry/rational.ts:22-177`）。
-4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:171-244`、`js/cutter/CutService.ts:40-58`）。
-5. `syncCutState` が切断入力を `cutInput` に、切断結果と派生立体を `derived.cut` に反映して `CUT_RESULT_UPDATED` を通知する（根拠: `js/model/objectModelManager.ts:452-634`）。
-6. 解説文も同じ `cutState.outlineRefs` から生成して UI に渡す（根拠: `js/cutter/CutService.ts:75-81`）。
+4. `Cutter.cut` は `computeCutState` の単一結果を使って輪郭・マーカー・辺ハイライトおよび CSG メッシュ（取り除いた側表示用）を更新する。切断できない場合は `CutService` が選択をリセットし警告メッセージを表示する（根拠: `js/Cutter.ts:171-244`、`js/cutter/CutService.ts:39-57`）。
+5. `syncCutState` が切断入力を `cutInput` に、切断結果と派生立体を `derived.cut` に反映して `CUT_RESULT_UPDATED` を通知する（根拠: `js/model/objectModelManager.ts:476-658`）。
+6. 解説文は、モデルに反映した `cutInput` と `outlineRefs`、`presentation` の頂点名から生成して UI に渡す。頂点名を変えたときも作り直す（根拠: `js/cutter/CutService.ts:80-94`、`main.ts:1418-1437`）。
 
-残る立体は `Cube` がモデルのアクティブ立体（`derived.cut?.solid ?? ssot`）から描くため、CSG の結果メッシュは非表示にし、取り除いた側の表示だけに CSG メッシュを使う（根拠: `js/Cutter.ts:224-228`、`js/Cube.ts:141-151`）。
+残る立体は `Cube` がモデルのアクティブ立体（`derived.cut?.solid ?? ssot`）から描くため、CSG の結果メッシュは非表示にし、取り除いた側の表示だけに CSG メッシュを使う（根拠: `js/Cutter.ts:224-228`、`js/Cube.ts:139-149`）。
 
-切断後も `ssot` は元の立体のまま変更せず、派生立体（`derived.cut.solid`）に新しい仮想頂点（`V:1000` から連番）と元辺上の位置の対応（`vertexSnapMap`）を保持する（根拠: `js/model/objectModelManager.ts:452-583`）。反転時も `syncFromCube` で作り直さず、不変の `ssot` と反転フラグから再導出する（根拠: `main.ts:2260-2266`）。
+切断後も `ssot` は元の立体のまま変更せず、派生立体（`derived.cut.solid`）に新しい仮想頂点（`V:1000` から連番）と元辺上の位置の対応（`vertexSnapMap`）を保持する（根拠: `js/model/objectModelManager.ts:476-607`）。反転時も `syncFromCube` で作り直さず、不変の `ssot` と反転フラグから再導出する（根拠: `main.ts:2255-2260`）。
 
 ## 表示の同期
 
-`Cube.syncWithModel` は、アクティブ立体の構造・`vertexSnapMap`・寸法・一部の表示設定から作ったハッシュが前回と同じなら何もしない。通知のたびに全体を作り直さないためである（根拠: `js/Cube.ts:153-177`、`js/Cube.ts:283-298`）。ハッシュに含まれない面の色や切断面の表示は、`applyDisplayToView` と `applyCutDisplayToView` が個別に反映する（根拠: `js/model/objectModelManager.ts:190-231`）。
+`Cube.syncWithModel` は、アクティブ立体の構造・`vertexSnapMap`・寸法・一部の表示設定から作ったハッシュが前回と同じなら何もしない。通知のたびに全体を作り直さないためである（根拠: `js/Cube.ts:155-187`、`js/Cube.ts:292-307`）。頂点名は別のハッシュで比べ、変わったときは頂点の表示だけを更新する（根拠: `js/Cube.ts:309-312`）。ハッシュに含まれない面の色や切断面の表示は、`applyDisplayToView` と `applyCutDisplayToView` が個別に反映する（根拠: `js/model/objectModelManager.ts:218-257`）。
+
+辺の長さは小数2桁までを基本に表示し、整数でない値が整数に見える場合は桁を増やす（根拠: `js/geometry/measurement.ts:18-26`）。ラベルの描画幅は文字幅に合わせる（根拠: `js/utils.ts:7-27`）。
+
+寸法の変更は、設定画面とユーザープリセットで `applyCubeConfiguration` を共用する。有限の正数でない寸法は、現在の場面を変えずに拒否する。リセットは古いモデルを再同期するため、寸法の設定より先に行う（根拠: `main.ts:788-808`）。`lx` は幅、`ly` は高さ、`lz` は奥行きである（根拠: `js/geometry/GeometryResolver.ts:61-70`、`js/ui/side_panel.ts:1186-1209`）。
 
 ## 展開図
 
-1. 基準面を選ぶと `openNetWithRoot` が `NetPlan` を作る。切断面は展開の対象から除く（根拠: `main.ts:2575-2599`）。
+1. 基準面を選ぶと `openNetWithRoot` が `NetPlan` を作る。切断面は展開の対象から除く（根拠: `main.ts:2577-2601`）。
 2. `generateNetPlan` は基準面から幅優先で隣の面をたどり、共有辺をヒンジにする。つながらない面は警告し、ヒンジなしで順序の末尾に加える（根拠: `js/net/NetManager.ts:126-209`）。
 3. `buildNetUnfoldSpec` が計画を `AnimationSpec` に変換し、`AnimationPlayer` が再生する（根拠: `js/animation/netUnfoldSpec.ts:16-71`、`js/animation/AnimationPlayer.ts:57-122`）。
-4. `Cube.applyNetPlan` が親の面から順に回転を適用する。角度は `AnimationSpec` の値ではなく、面の法線から計算する（根拠: `js/Cube.ts:171-268`）。
+4. `Cube.applyNetPlan` が親の面から順に回転を適用する。角度は `AnimationSpec` の値ではなく、面の法線から計算する（根拠: `js/Cube.ts:193-290`）。
 
-閉じるときは同じ仕様を使い、進捗を反転する（根拠: `main.ts:1546-1554`）。
+閉じるときは同じ仕様を使い、進捗を反転する（根拠: `main.ts:1548-1558`）。
 
-`AnimationSpec` の型と検証は9種類のアクションを受け付けるが、展開で実行するのは `rotateFace`、`moveCamera`、`setVisibility` だけで、他は無視する（根拠: `js/animation/AnimationSpec.ts:25-34`、`main.ts:1545-1590`）。
-設定で `AnimationSpec` を無効にすると旧方式の処理に切り替わる（根拠: `main.ts:1931-1935`、`main.ts:1959-1963`）。
-`NetManager` の 2D 表示は無効化されている（根拠: `main.ts:337`）。
+`AnimationSpec` の型と検証は9種類のアクションを受け付けるが、展開で実行するのは `rotateFace`、`moveCamera`、`setVisibility` だけで、他は無視する（根拠: `js/animation/AnimationSpec.ts:25-34`、`main.ts:1538-1595`）。
+設定で `AnimationSpec` を無効にすると旧方式の処理に切り替わる（根拠: `main.ts:1935-1939`、`main.ts:1963-1967`）。
+`NetManager` の 2D 表示は無効化されている（根拠: `main.ts:343`）。
 
 ## UI の状態
 
@@ -91,16 +97,16 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 | 変数 | 値 | 役割 |
 |---|---|---|
-| `uiMode` | `rotate` / `cut` / `net` | メッセージ領域の下のバー。`cut` では回転操作を止める（`main.ts:1050-1068`） |
-| `currentMode` | `free` / `preset` / `learning` / `settings` | サイドパネル。`free` かつ `uiMode` が `cut` のときだけ切断点を選べる（`main.ts:846-862`、`main.ts:1101-1124`） |
+| `uiMode` | `rotate` / `cut` / `net` | メッセージ領域の下のバー。`cut` では回転操作を止める（`main.ts:1079-1097`） |
+| `currentMode` | `free` / `preset` / `learning` / `settings` | サイドパネル。`free` かつ `uiMode` が `cut` のときだけ切断点を選べる（`main.ts:864-880`、`main.ts:1130-1153`） |
 
-`UIManager` には旧 UI の DOM 操作が残るが、`react-side-panel-root` があると無効になる。現在の `index.html` では常に React 側を使う（根拠: `main.ts:328-329`、`index.html:280`）。
+`UIManager` には旧 UI の DOM 操作が残るが、`react-side-panel-root` があると無効になる。現在の `index.html` では常に React 側を使う（根拠: `main.ts:334-335`、`index.html:280`）。
 
 ## ユーザープリセット
 
-`UserPresetState` には寸法・頂点ラベル・切断点・反転・切断結果・表示設定を保存する（根拠: `js/types.ts:76-86`）。切断点は座標ではなく構造 ID で保存し、適用時は `CutService.restorePresetCut` が全 `snapPoints` を座標解決前に `BigInt` 検査したうえで、保存済みの `cut.result` を使わず `snapPoints` と `inverted` から切断を再計算する（根拠: `js/presets/userPresetState.ts:34-41`、`js/cutter/CutService.ts:86-117`、`main.ts:791-799`）。
+`UserPresetState` には寸法・頂点ラベル・切断点・反転・切断結果・表示設定を保存する（根拠: `js/types.ts:76-86`）。切断点は座標ではなく構造 ID で保存し、適用時は寸法と頂点名を反映してから、`CutService.restorePresetCut` が全 `snapPoints` を座標解決前に `BigInt` 検査したうえで、保存済みの `cut.result` を使わず `snapPoints` と `inverted` から切断を再計算する（根拠: `js/presets/userPresetState.ts:34-41`、`js/cutter/CutService.ts:96-124`、`main.ts:818-836`）。
 
-保存先は IndexedDB の `3d_cube_cutter` / `user_presets`（版 1、キー `id`）。使えない環境では何も保存しないアダプタに切り替える（根拠: `js/storage/storageAdapter.ts:16-43`、`main.ts:464-468`）。
+保存先は IndexedDB の `3d_cube_cutter` / `user_presets`（版 1、キー `id`）。使えない環境では何も保存しないアダプタに切り替える（根拠: `js/storage/storageAdapter.ts:16-43`、`main.ts:484-488`）。
 
 ## 実行時依存とビルド構成
 
@@ -121,13 +127,11 @@ Compose のビルド・型チェック・テストは、読み取り専用の `/
 
 ## 現在の制限
 
-- **寸法が変わらない**: `Cube.createCube` が空実装のため、設定画面やプリセットからの寸法変更は反映されず、初期値の 8 のままになる（根拠: `js/Cube.ts:837-840`、`js/Cube.ts:852`、`main.ts:292`、`main.ts:1395-1402`）。
-- **解説文に ID が出る**: 解説文の生成には `ssot` を渡すが、`ssot` の頂点はラベルを持たない。このため頂点名ではなく `V:0` や `E:1-5` が表示される（根拠: `js/cutter/CutService.ts:76-81`、`js/model/objectModel.ts:10-12`、`js/education/explanationGenerator.ts:14-46`）。
 - **学習モードが画面にない**: `docs/L1_project/project_overview.md` を参照する。
 
 ## 設計仕様・ポリシーとの差
 
 `docs/L0_philosophy/` と `docs/L1_specification/` を読むときは、次の差に注意する。
 
-- 切断の入力（3点）は切断実行時に `ObjectModel.cutInput` へ反映されるが、選択途中の状態は引き続き `SelectionManager` が保持する（根拠: `docs/L1_specification/object_3d_model/01_ssot.md:31-35`、`js/SelectionManager.ts:131-133`、`js/model/objectModel.ts:89-92`）。
-- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、選択時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:224-235`、`main.ts:864-874`）。
+- 切断の入力（3点）は切断実行時に `ObjectModel.cutInput` へ反映されるが、選択途中の状態は引き続き `SelectionManager` が保持する（根拠: `docs/L1_specification/object_3d_model/01_ssot.md:31-35`、`js/SelectionManager.ts:132-134`、`js/model/objectModel.ts:89-92`）。
+- 切断計算自体は `BigInt` 厳密有理数で epsilon を使わないが、選択時の同一直線チェックや展開カメラ制御などの入力・描画補助には浮動小数点の許容値を用いる（根拠: `js/cutter/CutComputation.ts:224-235`、`main.ts:882-894`）。

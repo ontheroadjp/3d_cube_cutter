@@ -47,4 +47,4 @@ JavaScript ライブラリ（Three.js・three-bvh-csg・three-mesh-bvh・React�
 
 ## デバッグ出力
 
-`localStorage` または `sessionStorage` の `DEBUG` を `'true'` にするとデバッグ表示が有効になる（根拠: `main.ts:30-38`）。
+`localStorage` または `sessionStorage` の `DEBUG` を `'true'` にするとデバッグ表示が有効になる（根拠: `main.ts:38-46`）。

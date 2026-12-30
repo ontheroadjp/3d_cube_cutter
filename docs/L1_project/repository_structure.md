@@ -10,7 +10,7 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 | パス | 責務 | 根拠 |
 |---|---|---|
 | `index.html` | 画面の骨組み、CSS、`/main.ts` エントリの読み込み | `index.html:283` |
-| `main.ts` | アプリ本体。`App` クラスが各モジュールを組み立て、入力・描画ループ・展開を制御する | `main.ts:327-354`、`main.ts:3004-3005` |
+| `main.ts` | アプリ本体。`App` クラスが各モジュールを組み立て、入力・描画ループ・展開を制御する | `main.ts:333-360`、`main.ts:3007-3008` |
 | `js/` | 機能別モジュール | 次節 |
 | `images/` | 黒板風の背景画像。例外指定した1枚以外は追跡対象外 | `.gitignore:12-13` |
 | `scripts/` | 形状検証クラスと docs 用スクリプト | `scripts/GeometryValidator.ts:16`、`scripts/validate_docs.py:112` |
@@ -28,10 +28,10 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 |---|---|---|
 | `js/model/` | SSOT・表示・派生の3層を持つ `ObjectModel` と、その更新・通知 | `js/model/objectModel.ts:152-160` |
 | `js/structure/` | 直方体の頂点・辺・面の初期構造の生成 | `js/structure/structureModel.ts:95-164` |
-| `js/geometry/` | 構造 ID の解析・正規化、ID から座標への解決、`BigInt` 厳密有理数・平面演算 | `js/geometry/snapPointId.ts:9-34`、`js/geometry/GeometryResolver.ts:7`、`js/geometry/rational.ts:6-177` |
-| `js/cutter/`、`js/Cutter.ts` | 切断計算、CSG、切断線の描画、切断結果のモデル反映 | `js/cutter/CutService.ts:37-84` |
-| `js/Cube.ts` | モデルから Three.js の表示物を同期する View | `js/Cube.ts:137-165` |
-| `js/SelectionManager.ts` | 切断点の選択とマーカー・分割ラベル | `js/SelectionManager.ts:63-117` |
+| `js/geometry/` | 構造 ID の解析・正規化、ID から座標への解決、辺上の点の吸着・長さの表示・寸法の検証、`BigInt` 厳密有理数・平面演算 | `js/geometry/snapPointId.ts:9-34`、`js/geometry/GeometryResolver.ts:7`、`js/geometry/measurement.ts:18-55`、`js/geometry/rational.ts:6-177` |
+| `js/cutter/`、`js/Cutter.ts` | 切断計算、CSG、切断線の描画、切断結果のモデル反映 | `js/cutter/CutService.ts:39-78` |
+| `js/Cube.ts` | モデルから Three.js の表示物を同期する View | `js/Cube.ts:151-187` |
+| `js/SelectionManager.ts` | 切断点の選択とマーカー・分割ラベル | `js/SelectionManager.ts:64-118` |
 | `js/net/` | 展開計画（`NetPlan`）の生成 | `js/net/NetManager.ts:126-209` |
 | `js/animation/` | アニメーション仕様の型・検証・再生 | `js/animation/AnimationPlayer.ts:39` |
 | `js/presets/` | 標準プリセットとユーザープリセットの状態生成 | `js/presets/PresetManager.ts:10`、`js/presets/userPresetState.ts:12` |

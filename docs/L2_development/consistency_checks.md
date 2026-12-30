@@ -11,8 +11,8 @@ Summary: コード・設定・ドキュメントの整合を確認する観点�
 
 | 変更対象 | 確認する箇所 | 理由 |
 |---|---|---|
-| `globalThis.__engine` の API | `main.ts:361-400`、`js/ui/reactApp.ts:19-63`、`js/ui/side_panel.ts:6-51` | 型定義が2か所に重複し、実体は `main.ts` にある |
-| `DisplayState` の項目 | `js/types.ts:20-31`、`js/model/objectModelManager.ts:37-48`、`js/UIManager.ts:141-152`、`js/Cube.ts:270-279` | 既定値が2か所にあり、再同期の判定にも一部の項目を使う |
+| `globalThis.__engine` の API | `main.ts:367-411`、`js/ui/reactApp.ts:19-63`、`js/ui/side_panel.ts:6-51` | 型定義が2か所に重複し、実体は `main.ts` にある |
+| `DisplayState` の項目 | `js/types.ts:20-31`、`js/model/objectModelManager.ts:37-48`、`js/UIManager.ts:141-152`、`js/Cube.ts:292-307` | 既定値が2か所にあり、再同期の判定にも一部の項目を使う |
 | 切断計算 | `js/cutter/CutComputation.ts` と `js/Cutter.ts` | 交点計算が両方に実装されている |
 | 静的アセットの追加 | `compose.yaml:5-10` と `dist/` | リポジトリ内の素材は個別マウント不要。Vite が素材を参照し、nginx が配信する `dist/` に出力することを確認する |
 
