@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rat } from '../../js/geometry/rational.js';
 import { initReactApp } from '../../js/ui/reactApp.js';
 
 const DISPLAY = {
@@ -17,7 +18,7 @@ const DISPLAY = {
 
 const COMMANDS = [
   'projectSnapPointToClient', 'setDisplayState', 'applyPreset', 'setMode', 'flipCut', 'toggleNet', 'resetScene',
-  'applyLearningProblem', 'previewLearningProblem', 'startLearningSolution', 'advanceLearningStep',
+  'startLearningSolution', 'advanceLearningStep', 'finishLearning', 'stopLearning',
   'saveUserPreset', 'cancelUserPresetEdit', 'applyUserPreset', 'editUserPreset', 'deleteUserPreset',
   'configureVertexLabels', 'configureCube', 'setPanelOpen', 'setUiMode', 'startNetSelection',
   'startNetUnfold', 'startNetFold', 'setNetPlaybackMode', 'stepNetForward', 'stepNetBackward'
@@ -28,6 +29,8 @@ const createEngine = (overrides = {}) => ({
   getSelectedSnapIds: () => [],
   getDisplayState: () => DISPLAY,
   getPresets: () => [],
+  getLearningProblems: () => [],
+  getLearningState: () => ({ status: 'list' }),
   listUserPresets: () => [],
   isUserPresetStorageEnabled: () => true,
   getVertexLabelMap: () => null,
@@ -67,6 +70,24 @@ describe('reactApp init', () => {
     expect(screen.getByText('頂点 A を通る切断面です。')).toBeTruthy();
     expect(screen.getByText('切断')).toBeTruthy();
     expect(screen.getByTitle('Settings')).toBeTruthy();
+  });
+
+  it('should show the measurement only together with its cut', () => {
+    startApp();
+    const board = document.getElementById('react-root');
+    act(() => global.__setExplanation('切断しました。', {
+      shape: '正三角形',
+      keptFraction: rat(47, 48),
+      removedFraction: rat(1, 48),
+      keptVolume: rat(1504, 3),
+      removedVolume: rat(32, 3),
+      sectionAreaSquared: rat(192)
+    }));
+    ['約501.33cm³（全体の 47/48）', '約10.67cm³（全体の 1/48）', '47 : 1', '約13.86cm²']
+      .forEach(value => expect(board.textContent).toContain(value));
+
+    act(() => global.__setExplanation('次の手順', null));
+    expect(board.textContent).toBe('解説次の手順');
   });
 
   it('should configure vertex labels from the settings panel', () => {

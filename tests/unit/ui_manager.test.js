@@ -43,10 +43,12 @@ describe('UIManager', () => {
     expect(() => ui.setExplanation('early')).not.toThrow();
 
     const shown = [];
-    globalThis.__setExplanation = text => { shown.push(text); };
-    ui.setExplanation('test');
+    const measurement = /** @type {any} */ ({ shape: '正方形' });
+    globalThis.__setExplanation = (...content) => { shown.push(content); };
+    ui.setExplanation('test', measurement);
     ui.setExplanation('');
-    expect(shown).toEqual(['test', '']);
+    // Text without a measurement clears the previous one.
+    expect(shown).toEqual([['test', measurement], ['', null]]);
   });
 
   it('should show the selection count and not throw when its element is missing', () => {

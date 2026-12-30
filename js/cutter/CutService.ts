@@ -5,6 +5,7 @@ import type { SelectionManager } from '../SelectionManager.js';
 import type { UIManager } from '../UIManager.js';
 import type { GeometryResolver } from '../geometry/GeometryResolver.js';
 import { generateExplanation } from '../education/explanationGenerator.js';
+import { measureCut } from '../geometry/cutMeasurement.js';
 import { hasSafeSnapPointFraction } from './CutComputation.js';
 
 const INVALID_CUT_MESSAGE = 'この3点では立体を切断できません。点を選択し直してください。';
@@ -81,16 +82,18 @@ export class CutService {
   refreshExplanation() {
     const model = this.objectModelManager.getModel();
     if (!model?.cutInput) return;
+    const measurement = measureCut(model.derived.cut?.facePolygons ?? [], model.ssot.meta.size);
     // Labels are presentation data and are not stored in the original solid (#216).
     this.ui.setExplanation(generateExplanation({
       snapIds: model.cutInput.snapIds,
       outlineRefs: model.derived.cut?.outlineRefs,
+      shape: measurement?.shape,
       structure: {
         vertices: model.presentation.vertices,
         edges: model.ssot.edges,
         faces: model.ssot.faces,
       },
-    }));
+    }), measurement);
   }
 
   restorePresetCut({

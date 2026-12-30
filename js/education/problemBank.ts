@@ -64,8 +64,8 @@ const DEFAULT_PROBLEMS: LearningProblem[] = [
   {
     id: 'ratio-edge',
     title: '辺の比率切断',
-    prompt: '辺ABを3:7に分ける点を通る切断面の形を考えよう。',
-    tags: ['比', '四角形'],
+    prompt: '辺AB・BC・BFをそれぞれ3:7に分ける3点を通る切断面の形を考えよう。',
+    tags: ['比', '三角形'],
     difficulty: 'medium',
     learningSteps: [
       {
@@ -123,9 +123,9 @@ const DEFAULT_PROBLEMS: LearningProblem[] = [
   },
   {
     id: 'vertical-rectangle',
-    title: '垂直な長方形',
+    title: '水平な切断',
     prompt: 'y軸に垂直な平面で水平に切るときの切断面を確認しよう。',
-    tags: ['長方形', '垂直'],
+    tags: ['正方形', '水平'],
     difficulty: 'easy',
     learningSteps: [
       {
@@ -177,7 +177,7 @@ const DEFAULT_PROBLEMS: LearningProblem[] = [
       },
       {
         instruction: '対角線AGを引こう。',
-        reason: '対角線は面の上の線で、切断面に必ず含まれるよ。',
+        reason: '対角線AGは立体の内側を通る線で、切断面に必ず含まれるよ。',
         action: { type: 'hintSegment', startId: 'V:0', endId: 'V:6', kind: 'diagonal' }
       },
       {
@@ -196,10 +196,10 @@ const DEFAULT_PROBLEMS: LearningProblem[] = [
   {
     id: 'square-plane',
     title: '正方形切断',
-    prompt: '右側面に平行な平面で切るときの切断面を確認しよう。',
+    prompt: '正面に平行な平面で切るときの切断面を確認しよう。',
     tags: ['正方形', '平行'],
     difficulty: 'easy',
-    highlightPlane: 'right',
+    highlightPlane: 'front',
     learningSteps: [
       {
         instruction: '基本方針はこうだよね。面の上で線を引いて考えるのがコツだよ。',

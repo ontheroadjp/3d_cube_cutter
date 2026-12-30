@@ -8,6 +8,7 @@ import { SceneController } from './js/app/SceneController.js';
 import { ViewportLayout } from './js/app/ViewportLayout.js';
 import { CameraController } from './js/camera/CameraController.js';
 import { CutService } from './js/cutter/CutService.js';
+import { getDefaultProblems } from './js/education/problemBank.js';
 import type { EngineApi } from './js/engineApi.js';
 import { GeometryResolver } from './js/geometry/GeometryResolver.js';
 import { PointerInput } from './js/interaction/PointerInput.js';
@@ -82,12 +83,17 @@ class App {
             netManager,
             net: this.net,
             clearLearning: () => this.learning.clear(),
+            isLearningFinished: () => this.learning.getState().status === 'finished',
             clearSnap: () => this.pointer.clearSnap(),
             applyLayout: () => this.layout.apply()
         });
         this.learning = new LearningController({
             ...shared,
-            resetScene: () => this.scene.reset(),
+            // The problem texts describe a cube whose vertices are named A to H.
+            prepareCube: onReady => this.scene.configureCube(
+                { lx: INITIAL_CUBE_SIZE, ly: INITIAL_CUBE_SIZE, lz: INITIAL_CUBE_SIZE },
+                { labelMap: null, onApplied: onReady }
+            ),
             executeCut: () => this.scene.executeCut()
         });
         this.pointer = new PointerInput({
@@ -135,10 +141,16 @@ class App {
             flipCut: () => scene.flipCut(),
             toggleNet: () => net.toggle(),
             resetScene: () => scene.resetToFreeMode(),
-            applyLearningProblem: problem => learning.preview(problem),
-            previewLearningProblem: problem => learning.preview(problem),
+            getLearningProblems: () => getDefaultProblems(),
+            getLearningState: () => learning.getState(),
             startLearningSolution: problem => learning.start(problem),
-            advanceLearningStep: () => learning.advance(),
+            advanceLearningStep: () => { learning.advance(); },
+            finishLearning: () => learning.finish(),
+            stopLearning: () => {
+                // The reset may wait for the net to close, but the list should appear at once.
+                learning.clear();
+                scene.reset();
+            },
             listUserPresets: () => presets.listUserPresets(),
             isUserPresetStorageEnabled: () => presets.isStorageEnabled(),
             saveUserPreset: form => presets.save(form),

@@ -32,6 +32,7 @@ type SceneControllerDeps = {
     camera: CameraController;
     net: NetController;
     clearLearning: () => void;
+    isLearningFinished: () => boolean;
     clearSnap: () => void;
     applyLayout: () => void;
 };
@@ -77,9 +78,10 @@ export class SceneController {
     }
 
     // --- Cut ---
-    executeCut() {
+    executeCut(): boolean {
         this.cutExecuted = !!this.deps.cutService.executeCut();
         if (this.cutExecuted && this.uiMode === 'cut') this.setUiMode('rotate');
+        return this.cutExecuted;
     }
 
     restoreCut(cut: { snapIds: SnapPointID[]; inverted: boolean }) {
@@ -195,9 +197,11 @@ export class SceneController {
     }
 
     setMode(mode: string) {
+        // Half-solved problems leave marks and guides behind, and one may still wait for the net to close.
+        const leavesUnfinishedLearning = this.mode === 'learning' && !this.deps.isLearningFinished();
         this.mode = mode;
         globalThis.__setReactMode?.(mode);
-        if (mode === 'preset' || mode === 'learning') this.reset();
+        if (mode === 'preset' || mode === 'learning' || leavesUnfinishedLearning) this.reset();
     }
 
     setUiMode(mode: UiMode) {

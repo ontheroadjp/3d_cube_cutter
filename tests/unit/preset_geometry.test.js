@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { PresetManager } from '../../js/presets/PresetManager.js';
 import { PRESETS } from '../../js/presets/presetData.js';
 import { computeCutState } from '../../js/cutter/CutComputation.js';
+import { generateExplanation } from '../../js/education/explanationGenerator.js';
 import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
+import { measureCut } from '../../js/geometry/cutMeasurement.js';
 import { getDefaultIndexMap } from '../../js/geometry/indexMap.js';
 import { buildCubeStructure } from '../../js/structure/structureModel.js';
 import { buildObjectModelData } from '../../js/model/objectModelBuilder.js';
@@ -136,6 +138,18 @@ const EXPECTED_SECTIONS = [
   },
 ];
 
+const SHAPE_TEXTS = {
+  '正三角形 (角切り)': '正三角形',
+  '台形': '台形',
+  '長方形（垂直）': '正方形（長方形の特別な形）',
+  '長方形': '長方形',
+  '正方形': '正方形（長方形の特別な形）',
+  '五角形': '五角形',
+  'ひし形': 'ひし形',
+  '正三角形': '正三角形',
+  '正六角形': '正六角形',
+};
+
 const createCube = () => {
   const indexMap = getDefaultIndexMap();
   const built = buildObjectModelData({
@@ -201,6 +215,20 @@ describe('built-in preset geometry', () => {
     expectSameValues(sides.map((side) => side.length()), expected.sides);
     expectSameValues(measureAngles(sides), expected.angles);
     expect(countParallelPairs(sides)).toBe(expected.parallelPairs);
+  });
+
+  it.each(EXPECTED_SECTIONS)('explains $name with its specific shape name', ({ name }) => {
+    const { state, vertexIds } = cutWithPreset(name);
+    const { shape } = measureCut(state.facePolygons, CUBE_SIZE);
+    expect(generateExplanation({ snapIds: vertexIds, shape })).toContain(
+      `切断面の形は ${SHAPE_TEXTS[name]} です。`
+    );
+  });
+
+  it('names the horizontal section of a cuboid after its actual sides', () => {
+    const { state } = cutWithPreset('長方形（垂直）');
+    expect(measureCut(state.facePolygons, { lx: 10, ly: 6, lz: 4 }).shape).toBe('長方形');
+    expect(measureCut(state.facePolygons, { lx: 5, ly: 6, lz: 5 }).shape).toBe('正方形');
   });
 
   it.each(EXPECTED_SECTIONS)('describes the actual cutting plane of $name', (expected) => {

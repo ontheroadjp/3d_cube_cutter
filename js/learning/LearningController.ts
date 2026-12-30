@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Cube } from '../Cube.js';
-import type { Cutter } from '../Cutter.js';
 import type { SelectionManager } from '../SelectionManager.js';
 import type { UIManager } from '../UIManager.js';
-import type { LearningStepResult } from '../engineApi.js';
+import { computeCutState } from '../cutter/CutComputation.js';
+import type { LearningState } from '../engineApi.js';
 import type { GeometryResolver } from '../geometry/GeometryResolver.js';
 import { parseSnapPointId } from '../geometry/snapPointId.js';
 import type { ObjectModelManager } from '../model/objectModelManager.js';
@@ -45,100 +45,114 @@ type GuidePlane = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 type LearningControllerDeps = {
     scene: THREE.Scene;
     cube: Cube;
-    cutter: Cutter;
     resolver: GeometryResolver;
     selection: SelectionManager;
     objectModelManager: ObjectModelManager;
     ui: UIManager;
-    resetScene: () => void;
-    executeCut: () => void;
+    /** Replaces the scene with the standard cube once the net is closed, then calls onReady. */
+    prepareCube: (onReady: () => void) => void;
+    executeCut: () => boolean;
 };
 
-const toProblem = (problem: LearningProblem | SnapPointID[]): Partial<LearningProblem> =>
-    Array.isArray(problem) ? { snapIds: problem } : problem ?? {};
-
-const hasCutPoints = ({ snapIds }: Partial<LearningProblem>) => Array.isArray(snapIds) && snapIds.length >= 3;
-
-/** Walks through the solution of a cutting problem, one step at a time. */
+/** Walks through the solution of a cutting problem, one step at a time. The UI only shows its state. */
 export class LearningController {
     private guides: Array<GuideLine | GuidePlane> = [];
     private animation: { cancelled: boolean } | null = null;
     private cutSegments: Segment[] = [];
     private steps: LearningStep[] = [];
-    private stepIndex = 0;
-    private stepRunning = false;
+    private state: LearningState = { status: 'list' };
 
     constructor(private readonly deps: LearningControllerDeps) {}
 
-    preview(problem: LearningProblem | SnapPointID[]) {
-        if (hasCutPoints(toProblem(problem))) this.deps.resetScene();
+    getState() {
+        return this.state;
     }
 
-    start(source: LearningProblem | SnapPointID[]) {
-        const { cutter, objectModelManager, resolver, ui, resetScene } = this.deps;
-        const problem = toProblem(source);
-        if (!hasCutPoints(problem)) return { totalSteps: 0 };
-        this.cancelAnimation();
-        resetScene();
-        if (problem.highlightPlane) this.showPlane(problem.highlightPlane);
+    start(problem: LearningProblem) {
+        this.clear();
+        this.deps.prepareCube(() => this.begin(problem));
+    }
 
+    async advance() {
+        const { state } = this;
+        if (state.status !== 'active' || state.isRunning || this.isBlockedByNet()) return;
+        const { instruction, reason, action } = this.steps[state.stepIndex];
+        if (action?.type === 'cut') {
+            this.finish();
+            return;
+        }
+        const next = { ...state, instruction, reason };
+        this.deps.ui.setExplanation(instruction);
+        if (action?.type === 'drawSegment') {
+            const token = { cancelled: false };
+            this.animation = token;
+            this.setState({ ...next, isRunning: true });
+            const segment = action.index === undefined ? undefined : this.cutSegments[action.index];
+            if (segment) await this.drawSegment(segment, token);
+            // The problem was cut, restarted or left while the line was drawn: its state is not ours anymore.
+            if (token.cancelled) return;
+            this.animation = null;
+        } else {
+            this.runAction(action);
+        }
+        this.setState({ ...next, stepIndex: state.stepIndex + 1 });
+    }
+
+    /** Cuts now, whichever steps remain. */
+    finish() {
+        const { state } = this;
+        if (state.status !== 'active' || this.isBlockedByNet()) return;
+        const { problem, totalSteps } = state;
+        this.cancelAnimation();
+        this.removeGuides();
+        problem.snapIds?.forEach(snapId => this.mark(snapId));
+        if (!this.deps.executeCut()) {
+            this.clear();
+            return;
+        }
+        this.setState({ status: 'finished', problem, stepIndex: totalSteps, totalSteps });
+    }
+
+    /** Stops the running step, removes every guide from the scene and returns to the list. */
+    clear() {
+        this.cancelAnimation();
+        this.removeGuides();
+        this.setState({ status: 'list' });
+    }
+
+    private setState(state: LearningState) {
+        this.state = state;
+        globalThis.__setLearningState?.(state);
+    }
+
+    private begin(problem: LearningProblem) {
+        const { objectModelManager, resolver, ui } = this.deps;
         const solid = objectModelManager.getOriginalSolid();
-        cutter.setTopologyIndex(objectModelManager.getModel()?.derived.topologyIndex || null);
-        const success = solid && cutter.cut(solid, problem.snapIds, resolver, {
-            previewOnly: true,
-            suppressOutline: true,
-            suppressMarkers: true
-        });
-        if (!success) {
+        // The cutter would highlight the answer and let the learner flip a cut that is not made yet.
+        const cut = solid && computeCutState(solid, problem.snapIds ?? [], resolver);
+        if (!cut) {
             ui.showMessage('解答解説の準備に失敗しました。', 'warning');
-            return { totalSteps: 0 };
+            return;
         }
-        const segments = cutter.getCutSegments();
-        if (!segments.length) {
-            ui.showMessage('切断線を生成できませんでした。', 'warning');
-            return { totalSteps: 0 };
-        }
-        this.cutSegments = segments.map(({ startId, endId }) => ({ startId, endId }));
+        if (problem.highlightPlane) this.showPlane(problem.highlightPlane);
+        this.cutSegments = cut.cutSegments;
         this.steps = [
             ...(problem.learningSteps ?? this.createGivenSteps(problem)),
             ...this.createDrawSteps(problem),
             { instruction: '最後に切断を実行するよ。', action: { type: 'cut' } }
         ];
-        this.stepIndex = 0;
-        this.stepRunning = false;
-        return { totalSteps: this.steps.length };
+        this.setState({ status: 'active', problem, stepIndex: 0, totalSteps: this.steps.length, isRunning: false });
     }
 
-    async advance(): Promise<LearningStepResult> {
-        if (this.stepRunning) return { done: false };
-        const step = this.steps[this.stepIndex];
-        if (!step) return { done: true };
-        const { instruction, reason } = step;
-        this.stepRunning = true;
-        this.deps.ui.setExplanation(instruction);
-        const completed = await this.runAction(step.action);
-        this.stepRunning = false;
-        if (!completed) return { done: false, instruction, reason };
-        this.stepIndex += 1;
-        return {
-            done: this.stepIndex >= this.steps.length,
-            stepIndex: this.stepIndex,
-            totalSteps: this.steps.length,
-            instruction,
-            reason
-        };
-    }
-
-    /** Stops the running step and removes every guide from the scene. */
-    clear() {
-        this.cancelAnimation();
-        this.removeGuides();
+    private isBlockedByNet() {
+        if (!this.deps.objectModelManager.getNetVisible()) return false;
+        this.deps.ui.showMessage('展開図を閉じてから進めてね。', 'info');
+        return true;
     }
 
     private cancelAnimation() {
         if (this.animation) this.animation.cancelled = true;
         this.animation = null;
-        this.stepRunning = false;
     }
 
     private removeGuides() {
@@ -155,7 +169,7 @@ export class LearningController {
         this.guides.push(guide);
     }
 
-    private createGivenSteps(problem: Partial<LearningProblem>): LearningStep[] {
+    private createGivenSteps(problem: LearningProblem): LearningStep[] {
         const markSteps = (problem.givenSnapIds ?? problem.snapIds ?? []).map((snapId): LearningStep => ({
             instruction: `まずは問題文から分かる条件を図に書き込もう。${this.formatSnapInstruction(snapId)}`,
             reason: '問題文に書いてある条件は、最初に必ず書き込むよ。',
@@ -169,7 +183,7 @@ export class LearningController {
         return [INTRO_STEP, ...markSteps, ...hintSteps];
     }
 
-    private createDrawSteps({ segmentInstructions, segmentReasons }: Partial<LearningProblem>): LearningStep[] {
+    private createDrawSteps({ segmentInstructions, segmentReasons }: LearningProblem): LearningStep[] {
         const instructions = segmentInstructions ?? SEGMENT_INSTRUCTIONS;
         const reasons = segmentReasons ?? SEGMENT_REASONS;
         // A longer outline than the texts cover repeats the last one.
@@ -194,24 +208,17 @@ export class LearningController {
         return `辺${edge}を${numerator}:${denominator - numerator}に分ける点に印をつけよう。`;
     }
 
-    /** Returns false when the step was cancelled before it finished. */
-    private async runAction(action: LearningStep['action']): Promise<boolean> {
-        const { selection, executeCut } = this.deps;
+    private mark(snapId: SnapPointID) {
+        const { selection } = this.deps;
+        if (!selection.getSelectedSnapIds().includes(snapId)) selection.addPointFromSnapId(snapId);
+    }
+
+    private runAction(action: LearningStep['action']) {
         if (action?.type === 'mark' && action.snapId) {
-            if (!selection.getSelectedSnapIds().includes(action.snapId)) selection.addPointFromSnapId(action.snapId);
+            this.mark(action.snapId);
         } else if (action?.type === 'hintSegment' && action.startId && action.endId) {
             this.addHint({ startId: action.startId, endId: action.endId }, action.kind);
-        } else if (action?.type === 'drawSegment') {
-            const token = { cancelled: false };
-            this.animation = token;
-            const segment = action.index === undefined ? undefined : this.cutSegments[action.index];
-            if (segment) await this.drawSegment(segment, token);
-            return !token.cancelled;
-        } else if (action?.type === 'cut') {
-            this.removeGuides();
-            executeCut();
         }
-        return true;
     }
 
     private resolveSegment({ startId, endId }: Segment) {

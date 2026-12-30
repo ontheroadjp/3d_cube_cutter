@@ -126,7 +126,7 @@ const resolveVertexR = (
   return resolved;
 };
 
-const resolveSnapPointR = (
+export const resolveSnapPointR = (
   snapId: SnapPointID,
   indexMap: Record<string, { x: number; y: number; z: number }>,
   vertexSnapMap: Record<string, SnapPointID>,

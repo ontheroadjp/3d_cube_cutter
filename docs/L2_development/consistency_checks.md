@@ -11,8 +11,8 @@ Summary: コード・設定・ドキュメントの整合を確認する観点�
 
 | 変更対象 | 確認する箇所 | 理由 |
 |---|---|---|
-| `globalThis.__engine` の API | 型 `js/engineApi.ts:31-83`、実装 `main.ts:122-166`、`tests/unit/react_app.test.js` と `tests/unit/side_panel.test.js` のモック | 型の不一致は型チェックが検出するが、テストは型チェックの対象外である |
-| `DisplayState` の項目 | `js/types.ts:20-31`、`js/model/objectModelManager.ts:37-48`、`js/UIManager.ts:13-24`、`js/Cube.ts:292-307` | 既定値が2か所にあり、再同期の判定にも一部の項目を使う |
+| `globalThis.__engine` の API | 型 `js/engineApi.ts:35-94`、実装 `main.ts:128-178`、`tests/unit/react_app.test.js` と `tests/unit/side_panel.test.js` のモック | 型の不一致は型チェックが検出するが、テストは型チェックの対象外である |
+| `DisplayState` の項目 | `js/types.ts:20-31`、`js/model/objectModelManager.ts:37-48`、`js/UIManager.ts:14-25`、`js/Cube.ts:292-307` | 既定値が2か所にあり、再同期の判定にも一部の項目を使う |
 | 切断計算 | `js/cutter/CutComputation.ts` と `js/Cutter.ts` | 交点計算が両方に実装されている |
 | 静的アセットの追加 | `compose.yaml:5-10` と `dist/` | リポジトリ内の素材は個別マウント不要。Vite が素材を参照し、nginx が配信する `dist/` に出力することを確認する |
 

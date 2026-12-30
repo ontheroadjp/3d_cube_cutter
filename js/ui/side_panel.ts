@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { DisplayState, UserPresetState, Preset, UserPresetForm } from '../types.js';
 import { getEngine, type NetStepState, type UiMode } from '../engineApi.js';
+import { LearningContent } from './learning_panel.js';
 
 type NetPlaybackControlsProps = {
   uiMode: UiMode;
@@ -325,7 +326,7 @@ export function SidePanel() {
             onClick: () => activePanel && handleModeChange(activePanel)
         }, React.createElement(Icon, { name: 'close' })),
         panelOpen && activePanel === 'preset' && React.createElement(PresetContent, { currentMode: currentMode }),
-        panelOpen && activePanel === 'learning' && React.createElement(LearningContent, { currentMode: currentMode }),
+        panelOpen && activePanel === 'learning' && React.createElement(LearningContent),
         panelOpen && activePanel === 'settings' && React.createElement(SettingsContent, {
             activePanel: activeSettingsPanel,
             onPanelChange: setActiveSettingsPanel
@@ -679,16 +680,6 @@ function PresetContent({ currentMode }: { currentMode: string }) {
         )
       )
     )
-  );
-}
-
-function LearningContent({ currentMode }: { currentMode: string }) {
-  // Logic for learning problems
-  return React.createElement(
-    'div',
-    null,
-    React.createElement('h5', { className: 'mb-3' }, '学習モード'),
-    React.createElement('p', null, '準備中')
   );
 }
 

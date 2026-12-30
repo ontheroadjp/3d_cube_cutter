@@ -6,14 +6,16 @@ import { buildCubeStructure } from '../js/structure/structureModel.js';
 import { buildObjectModelData } from '../js/model/objectModelBuilder.js';
 import { buildTopologyIndex } from '../js/model/topologyIndex.js';
 import { canonicalizeSnapPointId } from '../js/geometry/snapPointId.js';
-import { generateExplanation } from '../js/education/explanationGenerator.js';
+import { measureCut } from '../js/geometry/cutMeasurement.js';
+import { eqR } from '../js/geometry/rational.js';
 import { GeometryValidator } from '../scripts/GeometryValidator.js';
 
-const SHAPE_NAME_BY_VERTICES = {
-  3: '三角形',
-  4: '四角形',
-  5: '五角形',
-  6: '六角形',
+// Two sides of a quadrilateral section always lie on parallel faces, so it is at least a trapezoid.
+const SHAPE_NAMES_BY_VERTICES = {
+  3: ['正三角形', '二等辺三角形', '三角形'],
+  4: ['正方形', '長方形', 'ひし形', '平行四辺形', '台形'],
+  5: ['五角形'],
+  6: ['正六角形', '六角形'],
 };
 
 const EDGE_LENGTH = 8;
@@ -183,6 +185,8 @@ const checkClosedOrientedManifold = (facePolygons) => {
 };
 
 describe('exhaustive UI-selectable three-point cuts (8cm cube, all 125,580 combinations)', () => {
+  const distinctCuts = [];
+
   it('validates all 125,580 triples with zero open edges, Euler=2, exact vertex counts, and reduced fractions', () => {
     const indexMap = getDefaultIndexMap();
     const structure = buildCubeStructure({ indexMap });
@@ -307,18 +311,6 @@ describe('exhaustive UI-selectable three-point cuts (8cm cube, all 125,580 combi
               );
             }
 
-            const expectedShape = SHAPE_NAME_BY_VERTICES[oracle.expectedVertexCount];
-            const explanation = generateExplanation({
-              snapIds,
-              outlineRefs: result.outlineRefs,
-              structure
-            });
-            if (!expectedShape || !explanation.includes(`切断面の形は ${expectedShape} です。`)) {
-              throw new Error(
-                `Explanation shape mismatch for [${snapIds.join(', ')}]: expected ${expectedShape}, got "${explanation}"`
-              );
-            }
-
             const flipped = computeCutState(ssot, snapIds, resolver, {
               topologyIndex,
               inverted: true
@@ -326,6 +318,13 @@ describe('exhaustive UI-selectable three-point cuts (8cm cube, all 125,580 combi
             if (!flipped || flipped.outlineRefs.length !== oracle.expectedVertexCount) {
               throw new Error(`Flipped cut invalid for [${snapIds.join(', ')}]`);
             }
+            distinctCuts.push({
+              snapIds,
+              size: ssot.meta.size,
+              vertexCount: oracle.expectedVertexCount,
+              kept: result.facePolygons,
+              removed: flipped.facePolygons
+            });
             const flippedCheck = GeometryValidator.validateStructure(flipped.facePolygons, resolver);
             if (
               !flippedCheck.isManifold ||
@@ -348,5 +347,24 @@ describe('exhaustive UI-selectable three-point cuts (8cm cube, all 125,580 combi
     expect(validSplits).toBe(96828);
     expect(rejectedNonSplits).toBe(28752);
     expect(seenPlanes.size).toBeGreaterThan(1000);
+  }, 60_000);
+
+  // Reuses the cuts computed above, and is separate so that each test keeps its own time limit.
+  it('names the shape and divides the volume exactly for every distinct plane', () => {
+    expect(distinctCuts.length).toBeGreaterThan(1000);
+    distinctCuts.forEach(({ snapIds, size, vertexCount, kept, removed }) => {
+      const measurement = measureCut(kept, size);
+      const expectedShapes = SHAPE_NAMES_BY_VERTICES[vertexCount];
+      if (!measurement || !expectedShapes?.includes(measurement.shape)) {
+        throw new Error(
+          `Shape mismatch for [${snapIds.join(', ')}]: expected one of ${expectedShapes}, got ${measurement?.shape}`
+        );
+      }
+      // The two sides are measured from different faces, so together they prove both volumes.
+      const opposite = measureCut(removed, size);
+      if (!opposite || !eqR(opposite.keptVolume, measurement.removedVolume)) {
+        throw new Error(`Volumes of both sides do not add up for [${snapIds.join(', ')}]`);
+      }
+    });
   }, 60_000);
 });

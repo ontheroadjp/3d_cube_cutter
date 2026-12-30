@@ -5,7 +5,7 @@ import { CuboidSettingsPanel, VertexLabelModal } from '../../js/ui/side_panel';
 
 const COMMANDS = [
   'projectSnapPointToClient', 'setDisplayState', 'applyPreset', 'setMode', 'flipCut', 'toggleNet', 'resetScene',
-  'applyLearningProblem', 'previewLearningProblem', 'startLearningSolution', 'advanceLearningStep',
+  'startLearningSolution', 'advanceLearningStep', 'finishLearning', 'stopLearning',
   'saveUserPreset', 'cancelUserPresetEdit', 'applyUserPreset', 'editUserPreset', 'deleteUserPreset',
   'configureVertexLabels', 'configureCube', 'setPanelOpen', 'setUiMode', 'startNetSelection',
   'startNetUnfold', 'startNetFold', 'setNetPlaybackMode', 'stepNetForward', 'stepNetBackward'
@@ -16,6 +16,8 @@ const createEngine = (overrides = {}) => ({
   getSelectedSnapIds: () => [],
   getDisplayState: () => ({}),
   getPresets: () => [],
+  getLearningProblems: () => [],
+  getLearningState: () => ({ status: 'list' }),
   listUserPresets: () => [],
   isUserPresetStorageEnabled: () => true,
   getVertexLabelMap: () => null,

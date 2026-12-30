@@ -12,6 +12,8 @@ This application allows users to interactively define cut points on a cuboid and
 *   **Real-time Visualization:** Instantly see the cross-section (red surface) and the cut-off part (e.g., triangular pyramid).
 *   **Net (Unfold):** Choose a base face and unfold the solid, automatically or step by step.
 *   **Presets:** Apply built-in cuts, or save your own in the browser.
+*   **Learning Mode:** Solve cutting problems one step at a time, from marking the given points to making the cut.
+*   **Volume and Area:** See the volumes of both parts, their ratio, the section area and the name of its shape.
 *   **Measurement Labels:** Toggle vertex labels (A-H) and edge lengths. Supports "Pop-up" mode for checking lengths by hovering over edges.
 *   **Transparency Control:** Make the solid transparent to see internal structures.
 *   **CSG Implementation:** Accurately models the shape change using Constructive Solid Geometry (three-bvh-csg).
@@ -44,7 +46,7 @@ Run `npm install`, then:
 - `npm run build` to bundle the app into `dist/` (`npm run preview` serves `dist/` locally)
 - `npm run typecheck` to run TypeScript type checking
 - `npm test` to run Vitest unit/integration tests
-- `npm run test:browser` to check startup with external JS blocked, then test touch and mouse selection, net folding and preset camera views in headless Chrome against `dist/`
+- `npm run test:browser` to check startup with external JS blocked, then test touch and mouse selection, net folding, preset camera views and learning mode in headless Chrome against `dist/`
 
 ## Usage
 
@@ -55,7 +57,7 @@ Run `npm install`, then:
     *   **Rotate:** Left-click drag
     *   **Zoom:** Mouse wheel / Pinch
     *   **Pan:** Right-click drag
-5.  **Sidebar:** Use the left sidebar icons to open Preset/Learning/Settings panels. The Learning panel is a placeholder.
+5.  **Sidebar:** Use the left sidebar icons to open Preset/Learning/Settings panels. Starting a learning problem replaces the solid with an 8 cm cube labeled A-H.
 6.  **Actions:** Use the bottom sidebar buttons for Flip Cut, Net (unfold), and Reset.
 
 ## Design Principles
@@ -64,7 +66,7 @@ Run `npm install`, then:
 *   **Structure is the source of truth:** Vertices, edges, and faces define the solid. Coordinates are derived for display.
 *   **Reference points by structural ID:** Cut points use IDs such as `E:0-1@1/2`, not coordinates.
 
-See [docs/L0_concept/](docs/L0_concept/) for the reasoning and [the implementation summary](docs/L3_implementation/specification_summary.md) for the architecture and current limitations.
+See [docs/L0_concept/](docs/L0_concept/) for the reasoning and [the implementation summary](docs/L3_implementation/specification_summary.md) for the architecture.
 
 ## Tech Stack
 
