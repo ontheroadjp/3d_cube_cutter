@@ -83,6 +83,7 @@ Observed by /init-docs:
 - node: v24.16.0
 - npm: 11.13.0
 - Node runtime manager hints: mise (active; no version file in this repository), `~/.nvm` also present
+- Container task-worker (separate from the host values above): gh not found, node v24.24.0, npm 11.21.3, no runtime manager observed
 
 Notes:
 - If `gh` operations fail with API schema or compatibility errors, check `gh --version` first. Prefer upgrading `gh` when possible; if upgrading is impossible, use an equivalent `gh api` REST call or GitHub Web UI for the affected operation.
