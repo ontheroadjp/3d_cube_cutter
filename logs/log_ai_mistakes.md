@@ -85,3 +85,33 @@ impact: ブランチ検査の対象を確認し、close-issue の所定の手順
 preventable_by: doc
 improvement: commands/review-merge.md の Step 3 にブランチ削除後の親 issue 処理とブランチへの送信との区別を明記する。
 status: open
+
+### 2026-12-31-065103865 issue 本文に、選択点のラベル名を古いコメントのまま誤って書いた
+date: 2026-12-31
+agent: 親
+workflow: new-issue
+step: new-issue Step 4
+issue_pr: #235 / PR #236
+category: wrong_assumption
+detected_by: self
+what_happened: issue #235 の本文に、選択点のラベルを I, J, K と書いた。実際に表示される名前は P, Q, R だった。SelectionManager.ts の古いコメントを根拠にし、getLabel の実装を確認していなかった。プラン作成時の worker の調査結果と照合して気付いた。
+root_cause: 仕様に従わなかった
+impact: プランと PR 本文での訂正。実装への影響なし
+preventable_by: none
+improvement: 画面に表示される値を issue に書くときは、コメントではなく値を作るコードか画面で確認する
+status: open
+
+### 2026-12-31-071012052 追加したブラウザテストがカメラの静止を停止と誤判定し、CI が失敗した
+date: 2026-12-31
+agent: サブエージェント（agy、実装 worker）
+workflow: task
+step: task Phase 1 Step 3
+issue_pr: #235 / PR #236
+category: wrong_assumption
+detected_by: ci
+what_happened: tests/browser/display-settings.mjs の settledCanvas は、4フレームおきの画像が一致したらカメラが止まったとみなした。プリセットの適用後、カメラは約650msの間静止してから断面へ向かう。その静止中に止まったと判定すると、後の画像比較が一致しない。CI の build ジョブが「Split lengths did not clear after moving off the cut point.」で失敗した。親の push 前の確認では失敗せず、見つけられなかった。
+root_cause: 文脈不足
+impact: CI の失敗1回、テストの修正と再レビュー
+preventable_by: doc
+improvement: docs/L2_development/test.md に、ブラウザテストでカメラの停止を待つ方法（時間指定の移動が終わった後、投影座標が変わらなくなるまで待つ）を書く
+status: open

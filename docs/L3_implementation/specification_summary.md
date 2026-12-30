@@ -112,7 +112,7 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 ## 表示の同期
 
-`Cube.syncWithModel` は、アクティブ立体の構造・`vertexSnapMap`・寸法・一部の表示設定から作ったハッシュが前回と同じなら何もしない。通知のたびに全体を作り直さないためである（根拠: `js/Cube.ts:155-187`、`js/Cube.ts:292-307`）。頂点名は別のハッシュで比べ、変わったときは頂点の表示だけを更新する（根拠: `js/Cube.ts:309-312`）。ハッシュに含まれない面の色や切断面の表示は、`applyDisplayToView` と `applyCutDisplayToView` が個別に反映する（根拠: `js/model/objectModelManager.ts:218-257`）。
+`Cube.syncWithModel` は、アクティブ立体の構造・`vertexSnapMap`・寸法から作ったハッシュが前回と同じなら何もしない。通知のたびに全体を作り直して展開図の面の姿勢を壊さないためである（根拠: `js/Cube.ts:159-191`、`js/Cube.ts:297-312`）。頂点名は別のハッシュで比べ、変わったときは頂点の表示だけを更新する（根拠: `js/Cube.ts:314-317`）。表示設定はすべて `applyDisplayToView` と `applyCutDisplayToView` がその場で反映する。辺の長さは `Cube` 側で表示モードと分割表示による一時抑制を合成し、`showCutPoints` は切断後のみ選択点の印にも適用する（根拠: `js/model/objectModelManager.ts:219-260`、`js/Cube.ts:791-811`）。
 
 辺の長さは小数2桁までを基本に表示し、整数でない値が整数に見える場合は桁を増やす（根拠: `js/geometry/measurement.ts:21-29`）。ラベルの描画幅は文字幅に合わせる（根拠: `js/utils.ts:7-27`）。
 
@@ -130,7 +130,7 @@ UI とエンジンは import で直接結ばず、`globalThis` 上の関数で�
 
 リセット・プリセットの適用・寸法の変更は `whenFolded` を通す。展開図が表示中なら閉じ始め、閉じ終わってから、場面のリセットと適用を1つの処理として実行する。待機できる処理は1つで、後の操作が前の操作を置き換える。展開中・ステップ再生中は閉じ終わりを待てないため、すぐに実行する（根拠: `js/net/NetController.ts:125-144`、`js/net/NetController.ts:289-296`）。
 
-展開を始めると切断の表示を隠し、閉じ終わったときとリセットのときに表示設定に従って戻す（根拠: `js/net/NetController.ts:242-272`、`js/app/SceneController.ts:99-104`）。
+展開を始めると切断の表示を隠し、折り畳み完了・ステップ再生終了・リセットのときに表示設定に従って戻す（根拠: `js/net/NetController.ts:242-282`、`js/app/SceneController.ts:99-104`）。
 
 `AnimationSpec` の型と検証は9種類のアクションを受け付けるが、展開で実行するのは `rotateFace`、`moveCamera`、`setVisibility` だけで、他は無視する（根拠: `js/animation/AnimationSpec.ts:25-34`、`js/net/NetController.ts:391-408`）。
 `NetManager` の 2D 表示は無効化されている（根拠: `main.ts:56`）。

@@ -184,16 +184,12 @@ export class SceneController {
 
     // --- Display and modes ---
     applyDisplayState(display: Partial<DisplayState> = {}) {
-        const { ui, objectModelManager, cube, cutter } = this.deps;
+        const { ui, objectModelManager, cutter } = this.deps;
         const next = { ...objectModelManager.getDisplayState(), ...display };
         ui.applyDisplayState(next);
         objectModelManager.setDisplay(next);
         objectModelManager.applyDisplayToView(next);
         objectModelManager.applyCutDisplayToView({ cutter });
-        if (objectModelManager.getNetState().state !== 'closed') {
-            cube.setVisible(false);
-            cutter.setVisible(false);
-        }
     }
 
     setMode(mode: string) {

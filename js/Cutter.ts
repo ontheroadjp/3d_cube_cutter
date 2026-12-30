@@ -361,7 +361,8 @@ export class Cutter {
 
   togglePyramid(visible: boolean) {
     if (this.removedMesh) {
-      this.removedMesh.visible = visible;
+      // Unfolding hides the cut via this.visible; display updates must not reveal removedMesh over the net (#235).
+      this.removedMesh.visible = this.visible && visible;
     }
   }
 
@@ -392,7 +393,17 @@ export class Cutter {
         const ratio = parsed && parsed.type === 'edge' ? parsed.ratio : undefined;
         const isMidpoint = isExactMidpoint(ratio);
         const markerColor = isMidpoint ? 0x00ff00 : 0xffff00;
-        this.visualization.addMarker(position.clone(), markerColor, isMidpoint);
+        const marker = this.visualization.addMarker(position.clone(), markerColor, isMidpoint);
+        const edgeId = ref.edgeId
+          ? (ref.edgeId.startsWith('E:') ? ref.edgeId : `E:${ref.edgeId}`)
+          : (parsed && parsed.type === 'edge' ? `E:${parsed.edgeIndex}` : null);
+        // PointerInput.previewCutPoint uses this metadata to show split edge lengths on hover (#235).
+        marker.userData = {
+          type: 'cutPoint',
+          edgeId,
+          snapId: ref.id,
+          ratio: ratio ?? ref.ratio ?? null,
+        };
         created.add(ref.id);
       });
     this.visualization.setCutPointsVisible(this.visualization.getCutPointsVisible());

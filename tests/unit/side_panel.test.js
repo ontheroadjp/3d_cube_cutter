@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
-import { CuboidSettingsPanel, VertexLabelModal } from '../../js/ui/side_panel';
+import { CuboidSettingsPanel, DisplaySettingsPanel, VertexLabelModal } from '../../js/ui/side_panel';
 
 const COMMANDS = [
   'projectSnapPointToClient', 'setDisplayState', 'applyPreset', 'setMode', 'flipCut', 'toggleNet', 'resetScene',
@@ -80,5 +80,62 @@ describe('SidePanel Components', () => {
 
     expect(configureVertexLabelsMock).toHaveBeenCalledWith(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('should associate every display setting label with its control and respond to label clicks', () => {
+    const initialDisplay = {
+      showVertexLabels: true,
+      showCutSurface: true,
+      showCutPoints: true,
+      showNormalHelper: false,
+      colorizeCutLines: false,
+      showPyramid: false,
+      cubeTransparent: false,
+      showFaceLabels: true,
+      edgeLabelMode: 'visible',
+      faceColorTheme: 'blue',
+    };
+    const setDisplayStateMock = vi.fn();
+    global.__engine = createEngine({
+      getDisplayState: () => ({ ...initialDisplay }),
+      setDisplayState: setDisplayStateMock,
+    });
+
+    render(React.createElement(DisplaySettingsPanel));
+
+    const switches = [
+      ['頂点ラベルを表示', 'showVertexLabels', false],
+      ['切断面を表示', 'showCutSurface', false],
+      ['切断点を表示', 'showCutPoints', false],
+      ['法線ヘルパーを表示', 'showNormalHelper', true],
+      ['切断線を色分け', 'colorizeCutLines', true],
+      ['切り取られた部分を表示', 'showPyramid', true],
+      ['直方体を半透明', 'cubeTransparent', true],
+      ['面ラベルを表示', 'showFaceLabels', false],
+    ];
+    for (const [labelText, key, expected] of switches) {
+      const input = screen.getByLabelText(labelText);
+      expect(input.getAttribute('type')).toBe('checkbox');
+      fireEvent.click(screen.getByText(labelText));
+      expect(setDisplayStateMock).toHaveBeenLastCalledWith(expect.objectContaining({ [key]: expected }));
+    }
+
+    const edgeSelect = screen.getByLabelText('辺の長さ');
+    expect(edgeSelect.tagName).toBe('SELECT');
+    fireEvent.change(edgeSelect, { target: { value: 'popup' } });
+    expect(setDisplayStateMock).toHaveBeenLastCalledWith(expect.objectContaining({ edgeLabelMode: 'popup' }));
+
+    const radios = [
+      ['赤（ピンク）系', 'red'],
+      ['緑系', 'green'],
+      ['カラフル', 'colorful'],
+      ['青系', 'blue'],
+    ];
+    for (const [labelText, theme] of radios) {
+      const radio = screen.getByLabelText(labelText);
+      expect(radio.getAttribute('type')).toBe('radio');
+      fireEvent.click(screen.getByText(labelText));
+      expect(setDisplayStateMock).toHaveBeenLastCalledWith(expect.objectContaining({ faceColorTheme: theme }));
+    }
   });
 });

@@ -11,11 +11,14 @@ export class SelectionManager {
   resolver: any;
   selected: Array<{ snapId: SnapPointID }>;
   markers: THREE.Object3D[];
+  pointMarkers: THREE.Mesh[];
+  pointLabels: THREE.Sprite[];
   splitEdgeLabels: THREE.Object3D[];
   hiddenEdgeLabels: string[];
   previewLabels: THREE.Object3D[];
   hiddenOriginalLabel: string | null;
   currentEdgeLabelMode: string;
+  showVertexLabels: boolean;
   selectedObjects: Set<string>;
 
   constructor(scene: THREE.Scene, cube: any, ui: any, resolver: any = null){
@@ -25,11 +28,14 @@ export class SelectionManager {
     this.resolver = resolver;
     this.selected = []; // オブジェクトの配列 { snapId }
     this.markers = []; // 赤丸、点ラベル、辺ラベル(分割分) 全て含むが、管理しやすくする
+    this.pointMarkers = []; // 選択点の球マーカー
+    this.pointLabels = []; // 選択点のラベル (P, Q, R...)
     this.splitEdgeLabels = []; // 分割辺の長さラベルだけ別途保持
     this.hiddenEdgeLabels = []; // 隠した元の辺ラベルのID
     this.previewLabels = []; // プレビュー用の分割ラベル
     this.hiddenOriginalLabel = null; // プレビューで隠した元のラベル
     this.currentEdgeLabelMode = 'visible';
+    this.showVertexLabels = true;
     this.selectedObjects = new Set(); // 選択されたオブジェクトのuuidを管理
   }
 
@@ -97,15 +103,17 @@ export class SelectionManager {
     const markerColor = resolvedIsMidpoint ? 0x00ff00 : 0xff0000;
     const m = createMarker(resolvedPoint, this.scene, markerColor);
     this.markers.push(m);
+    this.pointMarkers.push(m);
 
-    // 選択点ラベル (I, J, K...)
+    // 選択点ラベル (P, Q, R...)
     const sprite = createLabel(label, this.cube.size / 10);
     sprite.position.copy(resolvedPoint).add(new THREE.Vector3(0, 0.8, 0));
     this.scene.add(sprite);
     this.markers.push(sprite);
+    this.pointLabels.push(sprite);
 
     // 頂点ラベルの表示状態を同期
-    sprite.visible = true;
+    sprite.visible = this.showVertexLabels;
 
     // 選択が辺の場合、辺の長さを分割表示する
     if (edgeRef) {
@@ -198,11 +206,17 @@ export class SelectionManager {
       s2.visible = showEdgeLabels;
   }
 
-  toggleVertexLabels(visible: boolean){
-    this.markers.forEach(obj => {
-      if(obj instanceof THREE.Sprite && !this.splitEdgeLabels.includes(obj)){
-        obj.visible = visible;
-      }
+  toggleVertexLabels(visible: boolean) {
+    this.showVertexLabels = !!visible;
+    this.pointLabels.forEach((sprite) => {
+      sprite.visible = this.showVertexLabels;
+    });
+  }
+
+  setCutPointsVisible(visible: boolean) {
+    const next = !!visible;
+    this.pointMarkers.forEach((marker) => {
+      marker.visible = next;
     });
   }
 
@@ -293,13 +307,11 @@ export class SelectionManager {
     this.previewLabels.forEach(l => this.scene.remove(l));
     this.previewLabels = [];
 
-    // 隠した元のラベルを復元
+    // 隠した元のラベルの抑制を解除（表示可否は Cube 側の edgeLabelMode に委ねる）
     if (this.hiddenOriginalLabel !== null) {
-        // ただし、その辺がすでに本選択されて分割ラベルが表示されている場合は、復元しない
+        // ただし、その辺がすでに本選択されて分割ラベルが表示されている場合は、解除しない
         if (!this.hiddenEdgeLabels.includes(this.hiddenOriginalLabel)) {
-            if (this.currentEdgeLabelMode === 'visible') {
-                this.cube.setEdgeLabelVisible(this.hiddenOriginalLabel, true);
-            }
+            this.cube.setEdgeLabelVisible(this.hiddenOriginalLabel, true);
         }
         this.hiddenOriginalLabel = null;
     }
@@ -313,26 +325,20 @@ export class SelectionManager {
     this.selected=[];
     this.markers.forEach(m=>this.scene.remove(m));
     this.markers=[];
+    this.pointMarkers=[];
+    this.pointLabels=[];
     this.splitEdgeLabels=[];
     this.selectedObjects.clear();
     this.clearPreview(); // プレビューもクリア
-    
-    // 隠した辺ラベルを復元
-    // 元々はここで currentEdgeLabelMode をチェックしていたが、
-    // Cube側のラベルは Cube.setEdgeLabelMode で一括制御されるべき。
-    // ここでは「隠した状態」を解除するだけで、実際の表示/非表示は Cube のモード設定に任せる。
-    // つまり、visible = true に戻して良い。もしモードが hidden なら、その後 setEdgeLabelMode(hidden) が呼ばれるか、
-    // あるいは Cube 側で常に管理されているべき。
-    // reset時の順序として、selection.reset() -> cube.setEdgeLabelMode() とすれば整合する。
-    
+
+    // 隠した辺ラベルの抑制を解除（実際の表示可否は Cube 側の edgeLabelMode に従う）
     if(this.hiddenEdgeLabels){
         this.hiddenEdgeLabels.forEach(edgeId => {
             this.cube.setEdgeLabelVisible(edgeId, true);
         });
         this.hiddenEdgeLabels = [];
     }
-    
+
     this.ui.updateSelectionCount(0);
-    // this.ui.clearSelectionEdges(); // 削除: この関数はUIから削除されたため
   }
 }

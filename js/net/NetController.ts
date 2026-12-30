@@ -240,10 +240,9 @@ export class NetController {
     }
 
     private unfold() {
-        const { camera, cube, cutter, clearSnap } = this.deps;
+        const { camera, cutter, clearSnap } = this.deps;
         if (this.player.isPlaying()) return;
         camera.stopFocus();
-        cube.setVisible(true);
         cutter.setVisible(false);
         clearSnap();
         this.selector.clearSelected();
@@ -278,6 +277,7 @@ export class NetController {
         this.hide();
         this.deps.cube.setFaceOutlineVisible(false);
         this.resetStep();
+        this.deps.restoreCut();
         this.deps.camera.moveHome();
     }
 
