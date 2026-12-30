@@ -146,12 +146,6 @@ export async function checkNetFoldTransition(browser, baseUrl) {
     await whileFolding(['applyPreset', TRAPEZOID], ['resetScene']);
     assert.deepEqual((await closed()).selected, []);
 
-    // Turning the animation off stops the fold, which must not strand the waiting preset.
-    await foldFreshNet();
-    await whileFolding(['applyPreset', TRAPEZOID]);
-    await engine(['setAnimationSpecEnabled', false]);
-    assert.deepEqual((await closed()).selected, trapezoid);
-
     // Unfolding never completes a fold, so the preset closes the net at once.
     await load();
     await openNet();

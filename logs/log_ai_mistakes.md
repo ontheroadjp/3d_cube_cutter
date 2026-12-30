@@ -61,7 +61,7 @@ date: 2026-12-30
 agent: claude
 workflow: task
 step: task Phase 1 Step 1
-issue_pr: #226
+issue_pr: #226 / PR #232
 category: tool_misuse
 detected_by: hook
 what_happened: カメラの計算用スクリプトを /tmp 直下へ作成しようとして PreToolUse hook に拒否された。ファイルは作成されなかった。
@@ -69,4 +69,19 @@ root_cause: 仕様に従わなかった
 impact: ファイルを作らず node -e で再計算し、調査を継続した。
 preventable_by: skill_change
 improvement: commands/task.md の調査手順に一時ファイル不要の計算例を加える。
+status: open
+
+### 2026-12-30-183626290 マージ後の親 issue 処理に作業ブランチ検査を誤用
+date: 2026-12-30
+agent: 親
+workflow: review-merge
+step: review-merge Step 3 close-issue
+issue_pr: #226 / PR #232
+category: tool_misuse
+detected_by: self
+what_happened: マージ後に作業ブランチが削除された状態で親 issue の close 前に不要な配送先検証を追加し、working_branch で停止した。
+root_cause: 仕様に従わなかった
+impact: ブランチ検査の対象を確認し、close-issue の所定の手順で対象を指定して完了した。
+preventable_by: doc
+improvement: commands/review-merge.md の Step 3 にブランチ削除後の親 issue 処理とブランチへの送信との区別を明記する。
 status: open

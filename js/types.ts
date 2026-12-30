@@ -92,6 +92,19 @@ export type Preset = {
   snapIds?: SnapPointID[];
 };
 
+export type LearningStep = {
+  instruction: string;
+  reason?: string;
+  action?: {
+    type: 'mark' | 'hintSegment' | 'drawSegment' | 'cut' | 'message';
+    snapId?: SnapPointID;
+    startId?: SnapPointID;
+    endId?: SnapPointID;
+    kind?: 'edge' | 'diagonal';
+    index?: number;
+  };
+};
+
 export type LearningProblem = {
   id: string;
   title: string;
@@ -102,18 +115,7 @@ export type LearningProblem = {
   snapIds?: SnapPointID[];
   highlightSegments?: Array<{ startId: SnapPointID; endId: SnapPointID; kind?: 'edge' | 'diagonal' }>;
   explanationSteps?: string[];
-  learningSteps?: Array<{
-    instruction: string;
-    reason?: string;
-    action?: {
-      type: 'mark' | 'hintSegment' | 'drawSegment' | 'cut' | 'message';
-      snapId?: SnapPointID;
-      startId?: SnapPointID;
-      endId?: SnapPointID;
-      kind?: 'edge' | 'diagonal';
-      index?: number;
-    };
-  }>;
+  learningSteps?: LearningStep[];
   segmentInstructions?: string[];
   segmentReasons?: string[];
   notes?: string;

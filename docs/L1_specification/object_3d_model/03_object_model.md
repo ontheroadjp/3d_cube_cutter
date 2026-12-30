@@ -1,5 +1,8 @@
 # 03 Object Model (SSOT / Presentation Metadata)
 
+Status: Active
+Summary: SSOT 層と表示用メタデータ層のオブジェクト定義。
+
 本ドキュメントは object_3d_model の主要オブジェクト定義を記述する。
 object_3d_model は 3層構造（SSOT / Presentation Metadata / Derived）で構成される。
 

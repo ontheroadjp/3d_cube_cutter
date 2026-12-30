@@ -3,6 +3,30 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { CuboidSettingsPanel, VertexLabelModal } from '../../js/ui/side_panel';
 
+const COMMANDS = [
+  'projectSnapPointToClient', 'setDisplayState', 'applyPreset', 'setMode', 'flipCut', 'toggleNet', 'resetScene',
+  'applyLearningProblem', 'previewLearningProblem', 'startLearningSolution', 'advanceLearningStep',
+  'saveUserPreset', 'cancelUserPresetEdit', 'applyUserPreset', 'editUserPreset', 'deleteUserPreset',
+  'configureVertexLabels', 'configureCube', 'setPanelOpen', 'setUiMode', 'startNetSelection',
+  'startNetUnfold', 'startNetFold', 'setNetPlaybackMode', 'stepNetForward', 'stepNetBackward'
+];
+
+const createEngine = (overrides = {}) => ({
+  ...Object.fromEntries(COMMANDS.map(name => [name, vi.fn()])),
+  getSelectedSnapIds: () => [],
+  getDisplayState: () => ({}),
+  getPresets: () => [],
+  listUserPresets: () => [],
+  isUserPresetStorageEnabled: () => true,
+  getVertexLabelMap: () => null,
+  getCubeSize: () => ({ lx: 8, ly: 8, lz: 8 }),
+  getUiMode: () => 'rotate',
+  getNetStateName: () => 'closed',
+  getNetVisible: () => false,
+  getNetStepInfo: () => ({ mode: 'auto', stepIndex: 0, stepCount: 0, isPlaying: false }),
+  ...overrides
+});
+
 describe('SidePanel Components', () => {
   afterEach(() => {
     cleanup();
@@ -11,10 +35,7 @@ describe('SidePanel Components', () => {
 
   it('should name each dimension after the axis it changes', () => {
     const configureCubeMock = vi.fn();
-    global.__engine = {
-      configureCube: configureCubeMock,
-      getCubeSize: () => ({ lx: 8, ly: 8, lz: 8 }),
-    };
+    global.__engine = createEngine({ configureCube: configureCubeMock });
     render(React.createElement(CuboidSettingsPanel));
     const setDimension = (label, value) => fireEvent.change(
       screen.getByText(label).parentElement.querySelector('input'),
@@ -32,10 +53,10 @@ describe('SidePanel Components', () => {
 
   it('should call __engine.configureCube when "Recreate Solid" is clicked', () => {
     const configureCubeMock = vi.fn();
-    global.__engine = {
+    global.__engine = createEngine({
       configureCube: configureCubeMock,
       getCubeSize: () => ({ lx: 10, ly: 10, lz: 10 }),
-    };
+    });
 
     render(React.createElement(CuboidSettingsPanel));
 
@@ -47,10 +68,7 @@ describe('SidePanel Components', () => {
 
   it('should call __engine.configureVertexLabels when "Save" is clicked in modal', () => {
     const configureVertexLabelsMock = vi.fn();
-    global.__engine = {
-      configureVertexLabels: configureVertexLabelsMock,
-      getVertexLabelMap: () => null,
-    };
+    global.__engine = createEngine({ configureVertexLabels: configureVertexLabelsMock });
 
     const onClose = vi.fn();
     render(React.createElement(VertexLabelModal, { show: true, onClose }));

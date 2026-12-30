@@ -15,9 +15,33 @@ const DISPLAY = {
   faceColorTheme: 'blue'
 };
 
+const COMMANDS = [
+  'projectSnapPointToClient', 'setDisplayState', 'applyPreset', 'setMode', 'flipCut', 'toggleNet', 'resetScene',
+  'applyLearningProblem', 'previewLearningProblem', 'startLearningSolution', 'advanceLearningStep',
+  'saveUserPreset', 'cancelUserPresetEdit', 'applyUserPreset', 'editUserPreset', 'deleteUserPreset',
+  'configureVertexLabels', 'configureCube', 'setPanelOpen', 'setUiMode', 'startNetSelection',
+  'startNetUnfold', 'startNetFold', 'setNetPlaybackMode', 'stepNetForward', 'stepNetBackward'
+];
+
+const createEngine = (overrides = {}) => ({
+  ...Object.fromEntries(COMMANDS.map(name => [name, vi.fn()])),
+  getSelectedSnapIds: () => [],
+  getDisplayState: () => DISPLAY,
+  getPresets: () => [],
+  listUserPresets: () => [],
+  isUserPresetStorageEnabled: () => true,
+  getVertexLabelMap: () => null,
+  getCubeSize: () => ({ lx: 8, ly: 8, lz: 8 }),
+  getUiMode: () => 'rotate',
+  getNetStateName: () => 'closed',
+  getNetVisible: () => false,
+  getNetStepInfo: () => ({ mode: 'auto', stepIndex: 0, stepCount: 0, isPlaying: false }),
+  ...overrides
+});
+
 describe('reactApp init', () => {
   const startApp = (engine = {}) => {
-    global.__engine = { getDisplayState: () => DISPLAY, ...engine };
+    global.__engine = createEngine(engine);
     act(() => initReactApp());
   };
 

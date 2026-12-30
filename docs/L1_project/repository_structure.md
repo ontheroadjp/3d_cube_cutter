@@ -9,11 +9,11 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 
 | パス | 責務 | 根拠 |
 |---|---|---|
-| `index.html` | 画面の骨組み、CSS、`/main.ts` エントリの読み込み | `index.html:283` |
-| `main.ts` | アプリ本体。`App` クラスが各モジュールを組み立て、入力・描画ループ・展開を制御する | `main.ts:333-360`、`main.ts:3045-3046` |
+| `index.html` | 画面の骨組み、CSS、`/main.ts` エントリの読み込み | `index.html:281` |
+| `main.ts` | 起動処理。`App` クラスが各モジュールを生成・接続し、描画ループを回す | `main.ts:24-179` |
 | `js/` | 機能別モジュール | 次節 |
 | `images/` | 黒板風の背景画像。例外指定した1枚以外は追跡対象外 | `.gitignore:12-13` |
-| `scripts/` | 形状検証クラスと docs 用スクリプト | `scripts/GeometryValidator.ts:16`、`scripts/validate_docs.py:112` |
+| `scripts/` | 形状検証クラスと docs 用スクリプト | `scripts/GeometryValidator.ts:16`、`scripts/validate_docs.py:114` |
 | `tests/` | Vitest のテストとブラウザの起動・操作確認（`tests/browser/startup.mjs`） | `vitest.config.js:6`、`package.json:14` |
 | `vite.config.js` | Vite のビルド設定（相対パス出力と sourcemap） | `vite.config.js:1-8` |
 | `Dockerfile`、`compose.yaml`、`compose.tailscale.yaml` | 開発環境 | `compose.yaml:1-27` |
@@ -26,20 +26,24 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 
 | パス | 責務 | 根拠 |
 |---|---|---|
-| `js/model/` | SSOT・表示・派生の3層を持つ `ObjectModel` と、その更新・通知 | `js/model/objectModel.ts:152-160` |
+| `js/engineApi.ts` | UI とエンジンが互いに呼ぶ関数の型 | `js/engineApi.ts:31-89` |
+| `js/app/` | 場面の操作とモード、canvas の配置、デバッグログ | `js/app/SceneController.ts:40`、`js/app/ViewportLayout.ts:22`、`js/app/DebugLogger.ts:29` |
+| `js/camera/` | カメラの移動・ズームと画面座標への投影 | `js/camera/CameraController.ts:30` |
+| `js/model/` | 元の立体・切断入力・表示・派生の層を持つ `ObjectModel` と、その更新・通知 | `js/model/objectModel.ts:155-164` |
 | `js/structure/` | 直方体の頂点・辺・面の初期構造の生成 | `js/structure/structureModel.ts:95-164` |
 | `js/geometry/` | 構造 ID の解析・正規化、ID から座標への解決、辺上の点の吸着・長さの表示・寸法の検証、`BigInt` 厳密有理数・平面演算 | `js/geometry/snapPointId.ts:9-34`、`js/geometry/GeometryResolver.ts:7`、`js/geometry/measurement.ts:18-55`、`js/geometry/rational.ts:6-177` |
 | `js/cutter/`、`js/Cutter.ts` | 切断計算、CSG、切断線の描画、切断結果のモデル反映 | `js/cutter/CutService.ts:39-78` |
 | `js/Cube.ts` | モデルから Three.js の表示物を同期する View | `js/Cube.ts:151-187` |
 | `js/SelectionManager.ts` | 切断点の選択とマーカー・分割ラベル | `js/SelectionManager.ts:64-118` |
-| `js/net/` | 展開計画（`NetPlan`）の生成 | `js/net/NetManager.ts:126-209` |
+| `js/net/` | 展開計画（`NetPlan`）の生成、基準面の選択、開閉とステップ再生 | `js/net/NetManager.ts:126-209`、`js/net/NetFaceSelector.ts:18`、`js/net/NetController.ts:25` |
 | `js/animation/` | アニメーション仕様の型・検証・再生 | `js/animation/AnimationPlayer.ts:39` |
-| `js/presets/` | 標準プリセットとユーザープリセットの状態生成 | `js/presets/PresetManager.ts:10`、`js/presets/userPresetState.ts:12` |
+| `js/presets/` | 標準プリセットとユーザープリセットの適用、保存する状態の生成 | `js/presets/PresetController.ts:42`、`js/presets/PresetManager.ts:10`、`js/presets/userPresetState.ts:12` |
 | `js/storage/` | ユーザープリセットの保存先 | `js/storage/storageAdapter.ts:3-20` |
 | `js/education/` | 解説文の生成と学習問題データ | `js/education/explanationGenerator.ts:98`、`js/education/problemBank.ts:3` |
-| `js/interaction/` | タップの識別と画面座標での選択候補の判定 | `js/interaction/touchPicking.ts:1-64` |
-| `js/ui/` | React の UI | `js/ui/reactApp.ts:151-168` |
-| `js/UIManager.ts` | React 以外の DOM 操作（通知、選択数、表示状態） | `js/UIManager.ts:548-579` |
+| `js/learning/` | 学習手順の進行と補助線の表示 | `js/learning/LearningController.ts:63` |
+| `js/interaction/` | タップ・ホバーの処理、切断点の吸着、画面座標での選択候補の判定 | `js/interaction/PointerInput.ts:41`、`js/interaction/touchPicking.ts:1-64` |
+| `js/ui/` | React の UI | `js/ui/reactApp.ts:78-95` |
+| `js/UIManager.ts` | React 以外の DOM 操作（通知、選択数）と表示状態の保持 | `js/UIManager.ts:5-68` |
 
 ## `docs/` の構成
 
@@ -52,6 +56,5 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 | `docs/L1_specification/` | モデル・UI・アニメーションの設計仕様。現在の実装と異なる箇所がある |
 | `docs/L2_implementation/` | 過去の変更ごとの実装記録 |
 | `docs/draft/` | 教育方針の草案（根拠: `docs/draft/education/README.md:3`） |
-| `docs/legacy/` | 旧仕様・移行記録 |
 
 設計仕様と実装の差は `docs/L3_implementation/specification_summary.md` にまとめる。

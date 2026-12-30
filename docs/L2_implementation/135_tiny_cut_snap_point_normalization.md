@@ -1,5 +1,8 @@
 # #135 Tiny Cut SnapPointID Normalization
 
+Status: Active
+Summary: 小さな切断で断面の向きを揃えた変更の実装記録（変更時点の内容）。
+
 ## 実装(技術)について
 - cut 面の頂点順序は keepPositiveSide に依存するため、cut 面の法線を「保持する半空間の反対向き」に合わせて整列した。
 - `Cutter.getResultFacePolygons` と `cutter/CutComputation` の両方で同じ向きルールになるよう調整した。

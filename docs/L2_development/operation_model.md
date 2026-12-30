@@ -43,8 +43,8 @@ npm run typecheck
 
 ## 外部接続
 
-JavaScript ライブラリ（Three.js・three-bvh-csg・three-mesh-bvh・React・React DOM）はすべて Vite で `dist/` へバンドルするため、JS CDN への接続なしでアプリを起動できる（根拠: `index.html:283`、`tests/browser/startup.mjs:121-133`）。Bootstrap CSS・Bootstrap Icons・Google Fonts は `<link>` で CDN から読み込む（根拠: `index.html:7-11`）。
+JavaScript ライブラリ（Three.js・three-bvh-csg・three-mesh-bvh・React・React DOM）はすべて Vite で `dist/` へバンドルするため、JS CDN への接続なしでアプリを起動できる（根拠: `index.html:281`、`tests/browser/startup.mjs:121-133`）。Bootstrap CSS・Bootstrap Icons・Google Fonts は `<link>` で CDN から読み込む（根拠: `index.html:7-11`）。
 
 ## デバッグ出力
 
-`localStorage` または `sessionStorage` の `DEBUG` を `'true'` にするとデバッグ表示が有効になる（根拠: `main.ts:38-46`）。
+`localStorage` または `sessionStorage` の `DEBUG` を `'true'` にするとデバッグ表示が有効になる（根拠: `js/app/DebugLogger.ts:18-26`）。

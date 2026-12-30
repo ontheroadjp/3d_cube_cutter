@@ -1,5 +1,8 @@
 # 01 SSOT (Single Source of Truth)
 
+Status: Active
+Summary: 唯一の正として扱う情報と、派生として扱う情報の区別。
+
 本ドキュメントは、本プロジェクトで **唯一の正（SSOT）** として扱う情報を定義する。
 本仕様に反する実装は採用しない。
 

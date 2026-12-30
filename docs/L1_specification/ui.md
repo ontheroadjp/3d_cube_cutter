@@ -2,6 +2,9 @@
 
 # UI Specification (Unified)
 
+Status: Active
+Summary: 画面構成・モード・表示要素と、UI とエンジンの接続契約の設計仕様。
+
 本ドキュメントは、本アプリケーションの UI 仕様を定義する。
 ここでいう UI とは「ユーザー操作の提供」「表示状態の制御」「Engine（構造主導モデル）との接続契約」を含む。
 
@@ -191,6 +194,7 @@ UI と Engine の責務分離のため、通信は契約（Contract）を通じ�
 
 UI から Engine へ操作を伝えるための API を定義する。
 実装では `globalThis.__engine` のようなグローバルに公開してもよい。
+実装の API は `js/engineApi.ts` の `EngineApi` を正とする。
 
 例（概念）：
 

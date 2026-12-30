@@ -2,6 +2,9 @@
 
 # 12 Preset Specification (Built-in / User Preset)
 
+Status: Active
+Summary: 標準プリセットとユーザープリセットの仕様。
+
 本ドキュメントは、切断パターンをワンクリックで再現する **Preset（プリセット）** 機能の仕様を定義する。
 
 プリセットには2種類が存在する。

@@ -1,5 +1,8 @@
 # 08 Labeling (Presentation Metadata within object_3d_model)
 
+Status: Active
+Summary: 頂点・辺・面の表示名と、その表示切り替えの仕様。
+
 本ドキュメントは、object_3d_model における **Labeling（表示用メタデータ）** を定義する。
 
 重要：

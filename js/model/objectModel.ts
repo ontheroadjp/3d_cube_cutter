@@ -131,24 +131,10 @@ export type ObjectNetFace = {
 };
 
 export type ObjectNetState = {
-  state: 'closed' | 'opening' | 'open' | 'closing' | 'prescale' | 'postscale';
+  state: 'closed' | 'opening' | 'open' | 'closing';
   progress: number;
-  duration: number;
-  faceDuration: number;
-  stagger: number;
-  scale: number;
-  scaleTarget: number;
-  startAt: number;
-  preScaleDelay: number;
-  postScaleDelay: number;
   playbackMode: 'auto' | 'step';
   stepIndex: number;
-  camera?: {
-    startPos: THREE.Vector3 | null;
-    startTarget: THREE.Vector3 | null;
-    endPos: THREE.Vector3 | null;
-    endTarget: THREE.Vector3 | null;
-  };
 };
 
 export type NetDerived = {
@@ -182,17 +168,8 @@ export const createDefaultNetDerived = (): NetDerived => ({
   animation: {
     state: 'closed' as const,
     progress: 0,
-    duration: 0,
-    faceDuration: 0,
-    stagger: 0,
-    scale: 1,
-    scaleTarget: 1,
-    startAt: 0,
-    preScaleDelay: 0,
-    postScaleDelay: 0,
     playbackMode: 'auto',
-    stepIndex: 0,
-    camera: undefined
+    stepIndex: 0
   },
   visible: false
 });

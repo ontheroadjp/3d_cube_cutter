@@ -1,5 +1,8 @@
 # object_3d_model Specification Index
 
+Status: Active
+Summary: 立体図形の構造主導モデルの仕様群の目次と読む順番。
+
 この仕様群は **object_3d_model（立体図形の構造主導モデル）** に関するものである。
 UI仕様や学習モード仕様などは本仕様群の対象外であり、別仕様として分離して管理する。
 

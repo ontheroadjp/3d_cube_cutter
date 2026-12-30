@@ -1,5 +1,8 @@
 # #170 Cut Face Flicker
 
+Status: Active
+Summary: 切断面のちらつきを、面の重複描画をなくして直した変更の実装記録（変更時点の内容）。
+
 ## 実装(技術)について
 - SSOT パイプラインでは Cube が面を描画しているため、CSG の resultMesh を同時に描画すると面が重複し z-fighting が発生する。
 - Cut 実行時、SSOT の場合は resultMesh を非表示にし、構造主導の面描画に一本化した。

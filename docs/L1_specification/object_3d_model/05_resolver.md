@@ -1,5 +1,8 @@
 # 05 Resolver Specification (SSOT -> Derived)
 
+Status: Active
+Summary: SSOT から派生情報を生成する Resolver の責務。
+
 本ドキュメントは object_3d_model における Resolver（派生情報生成）の責務を定義する。
 Resolver は SSOT を変更せず、Derived を生成する。
 
