@@ -11,16 +11,13 @@ import { NetController } from './js/net/NetController.js';
 import { LearningController } from './js/learning/LearningController.js';
 import { getOutwardFaceNormal,type SolidGeometry } from './js/net/netCameraPose.js';
 import { GeometryResolver } from './js/geometry/GeometryResolver.js';
-import { buildUserPresetState } from './js/presets/userPresetState.js';
-import { NoopStorageAdapter, IndexedDbStorageAdapter } from './js/storage/storageAdapter.js';
+import { PresetController } from './js/presets/PresetController.js';
 import { CutService } from './js/cutter/CutService.js';
 import { initReactApp } from './js/ui/reactApp.js';
 import { ObjectModelManager, type EngineEvent } from './js/model/objectModelManager.js';
-import type { DisplayState, UserPresetForm, UserPresetState } from './js/types.js';
-import { emptyTap, pickTouch, trackTap } from './js/interaction/touchPicking.js';
-import { canonicalizeSnapPointId } from './js/geometry/snapPointId.js';
-import { isValidCubeSize, snapToEdge } from './js/geometry/measurement.js';
-import { createLabel, createMarker } from './js/utils.js';
+import type { DisplayState } from './js/types.js';
+import { PointerInput } from './js/interaction/PointerInput.js';
+import { isValidCubeSize } from './js/geometry/measurement.js';
 
 const isDebugEnabled = () => {
     const flag = (globalThis as any).__DEBUG__ === true || (globalThis as any).DEBUG === true;
@@ -35,16 +32,8 @@ const isDebugEnabled = () => {
 class App {
     isCutExecuted: boolean;
     uiMode: 'rotate' | 'cut' | 'net';
-    snappedPointInfo: {
-        point: THREE.Vector3;
-        object: THREE.Object3D;
-        snapId?: string;
-        isMidpoint?: boolean;
-    } | null;
     currentLabelMap: Record<string, string> | null;
-    userPresets: UserPresetState[];
-    editingUserPresetId: string | null;
-    userPresetStorage: NoopStorageAdapter | IndexedDbStorageAdapter;
+    presets: PresetController;
     learning: LearningController;
 
     scene: THREE.Scene;
@@ -57,8 +46,7 @@ class App {
     debugNetLogDone: boolean;
     debugInitLogDone: boolean;
     debugEnabledLast: boolean;
-    midPointHighlightMaterial: THREE.MeshBasicMaterial;
-    highlightMarker: THREE.Mesh;
+    pointer: PointerInput;
 
     ui: UIManager;
     cube: Cube;
@@ -85,11 +73,7 @@ class App {
         // --- State Properties ---
         this.isCutExecuted = false;
         this.uiMode = 'rotate';
-        this.snappedPointInfo = null;
         this.currentLabelMap = null;
-        this.userPresets = [];
-        this.editingUserPresetId = null;
-        this.userPresetStorage = this.createUserPresetStorage();
         this.currentMode = 'free';
         this.panelOpen = false;
         this.layoutPanelOffset = 0;
@@ -124,12 +108,6 @@ class App {
         this.scene.add(this.mainLight);
         this.scene.add(this.mainLight.target);
 
-        const highlightMaterial = new THREE.MeshBasicMaterial({ color: 0x808080, transparent: true, opacity: 0.7 });
-        this.midPointHighlightMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.7 });
-        this.highlightMarker = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), highlightMaterial);
-        this.highlightMarker.visible = false;
-        this.scene.add(this.highlightMarker);
-
         // --- Managers ---
         this.ui = new UIManager();
         this.cube = new Cube(this.scene, size);
@@ -163,7 +141,7 @@ class App {
             ui: this.ui,
             camera: this.cameraController,
             netManager: this.netManager,
-            clearSnap: () => this.clearSnap(),
+            clearSnap: () => this.pointer.clearSnap(),
             restoreCut: () => this.restoreCutVisibility(),
             onAlign: () => { this.debugNetLogDone = false; }
         });
@@ -176,6 +154,38 @@ class App {
             ui: this.ui,
             resetScene: () => this.resetScene(),
             executeCut: () => this.executeCut()
+        });
+        this.pointer = new PointerInput({
+            ...this.solidGeometry,
+            canvas: this.renderer.domElement,
+            scene: this.scene,
+            cube: this.cube,
+            cutter: this.cutter,
+            selection: this.selection,
+            ui: this.ui,
+            camera: this.cameraController,
+            net: this.net,
+            canSnap: () => !this.isCutExecuted && this.currentMode === 'free',
+            isCutMode: () => this.uiMode === 'cut',
+            executeCut: () => this.executeCut()
+        });
+        this.presets = new PresetController({
+            presetManager: this.presetManager,
+            cube: this.cube,
+            cutter: this.cutter,
+            selection: this.selection,
+            objectModelManager: this.objectModelManager,
+            ui: this.ui,
+            camera: this.cameraController,
+            net: this.net,
+            scene: {
+                getLabelMap: () => this.currentLabelMap,
+                finalizeReset: () => this.finalizeResetScene(),
+                executeCut: () => this.executeCut(),
+                restoreCut: (cut) => { this.isCutExecuted = !!this.cutService.restorePresetCut(cut); },
+                applyDisplayState: (display) => this.applyDisplayState(display),
+                configureCube: (size, options) => this.applyCubeConfiguration(size, options)
+            }
         });
         this.cube.setResolver(this.resolver); // NEW
         this.cutter.setEdgeHighlightColorResolver((edgeId: string) => this.objectModelManager.getEdgeHighlightColor(edgeId));
@@ -191,7 +201,7 @@ class App {
             getDisplayState: () => this.ui.getDisplayState(),
             setDisplayState: (display) => this.applyDisplayState(display),
             getPresets: () => this.presetManager.getPresets(),
-            applyPreset: (name) => this.handlePresetChange(name),
+            applyPreset: (name) => this.presets.apply(name),
             setMode: (mode) => this.handleModeChange(mode),
             flipCut: () => this.handleFlipCutClick(),
             toggleNet: () => this.net.toggle(),
@@ -200,13 +210,13 @@ class App {
             previewLearningProblem: (problem) => this.learning.preview(problem),
             startLearningSolution: (problem) => this.learning.start(problem),
             advanceLearningStep: () => this.learning.advance(),
-            listUserPresets: () => this.userPresets.slice(),
-            isUserPresetStorageEnabled: () => this.userPresetStorage.isEnabled(),
-            saveUserPreset: (form) => this.handleSaveUserPreset(form),
-            cancelUserPresetEdit: () => this.handleCancelUserPresetEdit(),
-            applyUserPreset: (id) => this.handleUserPresetApply(id),
-            editUserPreset: (id) => this.handleUserPresetEdit(id),
-            deleteUserPreset: (id) => this.handleUserPresetDelete(id),
+            listUserPresets: () => this.presets.listUserPresets(),
+            isUserPresetStorageEnabled: () => this.presets.isStorageEnabled(),
+            saveUserPreset: (form) => this.presets.save(form),
+            cancelUserPresetEdit: () => this.presets.cancelEdit(),
+            applyUserPreset: (id) => this.presets.applyUserPreset(id),
+            editUserPreset: (id) => this.presets.startEdit(id),
+            deleteUserPreset: (id) => this.presets.remove(id),
             configureVertexLabels: (labels: string[]) => this.configureVertexLabelsFromReact(labels),
             configureCube: (lx: number, ly: number, lz: number) => this.configureCubeFromDimensions(lx, ly, lz),
             getCubeSize: () => this.cube.getSize(),
@@ -229,7 +239,7 @@ class App {
         this.objectModelManager.subscribe((event) => this.handleEngineEvent(event));
         this.objectModelManager.build();
 
-        this.loadUserPresets();
+        this.presets.load();
         this.bindEventListeners();
         this.setInitialState();
         this.handleResize();
@@ -290,44 +300,8 @@ class App {
         this.cutter.setTransparency(modelDisplay.cubeTransparent);
     }
 
-    createUserPresetStorage() {
-        const adapter = new IndexedDbStorageAdapter();
-        if (!adapter.isEnabled()) return new NoopStorageAdapter();
-        return adapter;
-    }
-
-    async loadUserPresets() {
-        try {
-            const items = await this.userPresetStorage.list();
-            this.userPresets = items.sort((a, b) => {
-                const ta = a.updatedAt ? Date.parse(a.updatedAt) : 0;
-                const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
-                return tb - ta;
-            });
-            globalThis.__refreshUserPresets?.();
-        } catch (e) {
-            console.warn('Failed to load user presets.', e);
-            this.userPresets = [];
-            globalThis.__refreshUserPresets?.();
-        }
-    }
-    
     bindEventListeners() {
-        // Browser Events
-        let gesture = emptyTap;
-        // Observe fingers over UI without taking capture away from OrbitControls.
-        const pointer = (type: Parameters<typeof trackTap>[1]) => (e: PointerEvent) => {
-            const result = trackTap(gesture, type, e.pointerId, { x: e.clientX, y: e.clientY },
-                e.target === this.renderer.domElement && e.button === 0 && e.isPrimary);
-            gesture = result.state;
-            if (type === 'move' && e.pointerType !== 'touch') this.handleMouseMove(e);
-            if (result.tap) this.handleTap(e);
-        };
-        window.addEventListener('pointerdown', pointer('down'), true);
-        window.addEventListener('pointermove', pointer('move'), true);
-        window.addEventListener('pointerup', pointer('up'), true);
-        window.addEventListener('pointercancel', pointer('cancel'), true);
-        window.addEventListener('blur', () => { gesture = emptyTap; });
+        this.pointer.listen();
         window.addEventListener('resize', this.handleResize.bind(this));
     }
 
@@ -354,7 +328,7 @@ class App {
             this.netManager.update([], netSolid, this.resolver);
         }
         this.isCutExecuted = false;
-        this.clearSnap();
+        this.pointer.clearSnap();
         this.ui.setExplanation('');
         this.cameraController.moveHome();
     }
@@ -363,26 +337,10 @@ class App {
         this.net.whenFolded(() => this.finalizeResetScene());
     }
 
-    clearSnap() {
-        this.highlightMarker.visible = false;
-        this.snappedPointInfo = null;
-    }
-
     // Unfolding hides the cut, and the cutter keeps that state for later cuts.
     restoreCutVisibility() {
         this.cutter.setVisible(true);
         this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
-    }
-
-    getUserPresetState(meta = {}) {
-        return buildUserPresetState({
-            cube: this.cube,
-            selection: this.selection,
-            cutter: this.cutter,
-            ui: this.ui,
-            labelMap: this.currentLabelMap,
-            meta
-        });
     }
 
     applyDisplayState(display: Partial<DisplayState> = {}) {
@@ -427,157 +385,6 @@ class App {
             this.handleResize();
             onApplied?.();
         });
-    }
-
-    applyUserPresetState(state: UserPresetState) {
-        this.applyCubeConfiguration(state.cube?.size ?? this.cube.getSize(), {
-            labelMap: state.cube?.labelMap || null,
-            onApplied: () => {
-                this.applyDisplayState(state.display || {});
-                globalThis.__setDisplayState?.(this.ui.getDisplayState());
-
-                const snapIds = state.cut && Array.isArray(state.cut.snapPoints) ? state.cut.snapPoints : [];
-                const inverted = state.cut ? !!state.cut.inverted : false;
-                const success = this.cutService.restorePresetCut({ snapIds, inverted });
-                this.isCutExecuted = !!success;
-                this.ui.showMessage('ユーザープリセットを適用しました。', 'success');
-            }
-        });
-    }
-
-    // --- Event Handlers ---
-    touchHit(e: PointerEvent) {
-        const targets: { object: THREE.Mesh; start: THREE.Vector3; end?: THREE.Vector3 }[] = [];
-        for (const object of this.cube.vertexMeshes) {
-            const start = this.resolver.resolveVertex(object.userData.vertexId);
-            if (start) targets.push({ object, start });
-        }
-        for (const object of this.cube.edgeMeshes) {
-            const edge = this.resolver.resolveEdge(object.userData.edgeId);
-            if (edge) targets.push({ object, start: edge.start, end: edge.end });
-        }
-        const hit = pickTouch({ x: e.clientX, y: e.clientY }, targets.map(({ start, end }) => ({
-            start: this.cameraController.projectToClient(start), end: end && this.cameraController.projectToClient(end)
-        })));
-        if (!hit) return null;
-        const { object, start, end } = targets[hit.index];
-        // Orthographic projection preserves the fraction along a segment.
-        return { object, point: end ? start.clone().lerp(end, hit.ratio) : start };
-    }
-
-    handleTap(e: PointerEvent) {
-        if (this.net.selector.isActive()) {
-            this.net.openAtPointer(e);
-            return;
-        }
-        if (this.uiMode !== 'cut' || this.isCutExecuted || this.currentMode !== 'free') return;
-        if (e.pointerType === 'touch') {
-            this.selection.clearPreview();
-            this.highlightMarker.visible = false;
-            document.body.style.cursor = 'auto';
-            const hit = this.touchHit(e);
-            this.snappedPointInfo = hit ? this.resolveHit(hit) : null;
-        } else {
-            this.handleMouseMove(e);
-        }
-        if (!this.snappedPointInfo) return;
-        if (this.selection.isObjectSelected(this.snappedPointInfo.object)) return;
-
-        if (this.selection.selected.length === 2) {
-            const p0 = this.selection.getSelectedPoint(0);
-            const p1 = this.selection.getSelectedPoint(1);
-            const p2 = this.snappedPointInfo.point;
-            if (p0 && p1 && p2) {
-                const v1 = new THREE.Vector3().subVectors(p1, p0);
-                const v2 = new THREE.Vector3().subVectors(p2, p0);
-                if (v1.cross(v2).lengthSq() < 1e-6) {
-                    this.ui.showMessage("3つの点が同一直線上になるため、選択できません。", "warning");
-                    return;
-                }
-            }
-        }
-        if (this.selection.selected.length >= 3) return;
-
-        this.selection.addPoint(this.snappedPointInfo);
-        const display = this.objectModelManager.getDisplayState();
-        this.selection.toggleVertexLabels(display.showVertexLabels);
-
-        if (this.selection.selected.length === 3) this.executeCut();
-    }
-
-    handleMouseMove(e: MouseEvent) {
-        if (this.net.selector.isActive()) {
-            this.net.selector.handleMove(e);
-            return;
-        }
-        this.selection.clearPreview();
-
-        const cutMarkers = (this.cutter.vertexMarkers || [])
-            .filter(m => m.visible && m.userData && m.userData.type === 'cutPoint');
-        if (cutMarkers.length) {
-            const cutHits = this.cameraController.intersect(e, cutMarkers);
-            if (cutHits.length > 0) {
-                const marker = cutHits[0].object;
-                const edgeId = marker.userData ? marker.userData.edgeId : null;
-                if (edgeId) {
-                    this.selection.previewSplitAtCutPoint(edgeId, marker.position);
-                }
-                this.highlightMarker.visible = false;
-                this.snappedPointInfo = null;
-                document.body.style.cursor = 'pointer';
-                return;
-            }
-        }
-
-        if (this.isCutExecuted || this.currentMode !== 'free') {
-            this.highlightMarker.visible = false;
-            this.snappedPointInfo = null;
-            document.body.style.cursor = 'auto';
-            return;
-        }
-
-        const intersects = this.cameraController.intersect(e, [...this.cube.vertexMeshes, ...this.cube.edgeMeshes]);
-        const hit = intersects[0];
-        const snap = hit && !this.selection.isObjectSelected(hit.object) ? this.resolveHit(hit) : null;
-        this.snappedPointInfo = snap;
-        this.highlightMarker.visible = !!snap;
-        document.body.style.cursor = snap ? 'pointer' : 'auto';
-        if (!snap) return;
-        if (this.highlightMarker.material instanceof THREE.MeshBasicMaterial) {
-            this.highlightMarker.material.color.set(snap.isMidpoint ? 0x00ff00 : 0x808080);
-        }
-        if (snap.object.userData.type === 'edge') {
-            this.selection.previewSplit(snap.object.userData.edgeId, snap.point);
-        }
-        this.highlightMarker.position.copy(snap.point);
-    }
-
-    resolveHit({ object, point }: { object: THREE.Object3D; point: THREE.Vector3 }) {
-        const { type, vertexId, edgeId } = object.userData;
-        if (type === 'vertex') {
-            if (typeof vertexId !== 'string') return null;
-            const position = this.resolver.resolveVertex(vertexId);
-            return position ? { object, point: position, snapId: vertexId, isMidpoint: false } : null;
-        }
-        if (typeof edgeId !== 'string' || !edgeId) return null;
-        const edge = this.resolver.resolveEdge(edgeId);
-        if (!edge) return null;
-        const direction = edge.end.clone().sub(edge.start);
-        const length = direction.length();
-        const projected = point.clone().sub(edge.start).dot(direction.normalize());
-        // The ID and the position come from one ratio, so they cannot describe different points.
-        const { numerator, denominator } = snapToEdge(length, projected);
-        const snapId = canonicalizeSnapPointId(`${edgeId}@${numerator}/${denominator}`);
-        if (!snapId) return null;
-        if (snapId.startsWith('V:')) {
-            const vertex = this.cube.getVertexObjectById(snapId);
-            const position = this.resolver.resolveVertex(snapId);
-            return vertex && position ? { object: vertex, point: position, snapId, isMidpoint: false } : null;
-        }
-        return {
-            object, snapId, point: edge.start.clone().lerp(edge.end, numerator / denominator),
-            isMidpoint: numerator * 2 === denominator
-        };
     }
 
     handleResize() {
@@ -642,20 +449,6 @@ class App {
         }
     }
 
-    handlePresetChange(name: string) {
-        this.net.whenFolded(() => {
-            this.finalizeResetScene();
-            this.presetManager.applyPreset(name);
-            this.executeCut();
-            const normal = this.cutter.getCutFaceNormal();
-            if (normal) this.cameraController.focusOnFace(normal, this.cube.size);
-            const display = this.objectModelManager.getDisplayState();
-            this.objectModelManager.applyCutDisplayToView({ cutter: this.cutter });
-            this.cutter.setTransparency(display.cubeTransparent);
-            this.selection.toggleVertexLabels(display.showVertexLabels);
-        });
-    }
-
     handleResetClick() {
         this.resetScene();
         this.handleModeChange('free');
@@ -684,62 +477,6 @@ class App {
         this.resolver.setLabelMap(labelMap);
         this.objectModelManager.refreshVertexLabels();
         this.cutService.refreshExplanation();
-    }
-
-    handleCancelUserPresetEdit() {
-        this.editingUserPresetId = null;
-    }
-
-    async handleSaveUserPreset(form: UserPresetForm) {
-        if (!this.userPresetStorage.isEnabled()) {
-            this.ui.showMessage('保存機能は利用できません。', 'warning');
-            return;
-        }
-        if (!form.name) {
-            this.ui.showMessage('プリセット名を入力してください。', 'warning');
-            return;
-        }
-        const now = () => new Date().toISOString();
-        const existing = this.userPresets.find(p => p.id === this.editingUserPresetId);
-        const meta = {
-            id: existing ? existing.id : undefined,
-            createdAt: existing ? existing.createdAt : undefined,
-            updatedAt: now(),
-            name: form.name,
-            category: form.category || undefined,
-            description: form.description || undefined
-        };
-        const state = this.getUserPresetState(meta);
-        if (!state) return;
-        await this.userPresetStorage.save(state);
-        await this.loadUserPresets();
-        this.editingUserPresetId = null;
-        this.ui.showMessage(existing ? 'ユーザープリセットを更新しました。' : 'ユーザープリセットを保存しました。', 'success');
-    }
-
-    handleUserPresetApply(id: string) {
-        const state = this.userPresets.find(p => p.id === id);
-        if (!state) return;
-        this.applyUserPresetState(state);
-    }
-
-    handleUserPresetEdit(id: string) {
-        const state = this.userPresets.find(p => p.id === id);
-        if (!state) return;
-        this.editingUserPresetId = state.id;
-    }
-
-    async handleUserPresetDelete(id: string) {
-        const target = this.userPresets.find(p => p.id === id);
-        if (!target) return;
-        const ok = confirm(`「${target.name}」を削除しますか？`);
-        if (!ok) return;
-        await this.userPresetStorage.remove(id);
-        await this.loadUserPresets();
-        if (this.editingUserPresetId === id) {
-            this.editingUserPresetId = null;
-        }
-        this.ui.showMessage('ユーザープリセットを削除しました。', 'success');
     }
 
     handleFlipCutClick() {
