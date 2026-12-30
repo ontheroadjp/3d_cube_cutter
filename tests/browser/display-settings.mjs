@@ -4,8 +4,11 @@ const TRAPEZOID = '台形';
 const TRIANGLE = '正三角形 (角切り)';
 const TRAPEZOID_COMPUTED_POINT = 'E:4-5@3/10';
 const FACE_DIAGONALS = [['V:0', 'V:5'], ['V:1', 'V:6'], ['V:4', 'V:6'], ['V:0', 'V:2'], ['V:0', 'V:7'], ['V:3', 'V:6']];
+// Four non-coplanar corners: any camera move, rotation or zoom changes at least one projection.
+const CAMERA_PROBE_VERTICES = ['V:0', 'V:1', 'V:4', 'V:6'];
 const MARKER_CLIP_PX = 17;
-const MAX_SETTLE_CHECKS = 60;
+const STABLE_FRAMES = 4;
+const MAX_STABLE_WAIT_FRAMES = 600;
 const CANVAS_ONLY = 'body > :not(canvas) { opacity: 0 !important; }';
 
 /** Checks display settings across the net view, cuts, learning mode and hover popups (#235). */
@@ -24,14 +27,37 @@ export async function checkDisplaySettings(browser, baseUrl) {
     const idle = () => page.waitForFunction(() => !globalThis.__engine.getNetStepInfo().isPlaying);
     const canvasShot = () => page.screenshot({ style: CANVAS_ONLY });
     const settledCanvas = async () => {
-      let previous = await canvasShot();
-      for (let check = 0; check < MAX_SETTLE_CHECKS; check += 1) {
-        await frames(4);
-        const current = await canvasShot();
-        if (current.equals(previous)) return current;
-        previous = current;
-      }
-      throw new Error('Canvas did not settle.');
+      // Wait for timed camera moves (such as moveHome inside applyPreset) to finish first;
+      // while the camera is already home, screenshots would match during that pause before focusOnFace starts.
+      await idle();
+      await page.evaluate(async ({ vertices, stableFrames, maxFrames }) => {
+        let previous = '';
+        let stable = 0;
+        for (let frame = 0; frame < maxFrames; frame += 1) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          if (globalThis.__engine.getNetStepInfo().isPlaying) {
+            previous = '';
+            stable = 0;
+            continue;
+          }
+          // Compare unrounded projected coordinates so exponential lerp (focusOnFace) cannot stop early near its target.
+          const current = JSON.stringify(
+            vertices.map((id) => {
+              const pt = globalThis.__engine.projectSnapPointToClient(id);
+              return pt ? [pt.x, pt.y, pt.z] : null;
+            })
+          );
+          if (current === previous) {
+            stable += 1;
+            if (stable >= stableFrames) return;
+          } else {
+            previous = current;
+            stable = 0;
+          }
+        }
+        throw new Error('Camera did not settle.');
+      }, { vertices: CAMERA_PROBE_VERTICES, stableFrames: STABLE_FRAMES, maxFrames: MAX_STABLE_WAIT_FRAMES });
+      return canvasShot();
     };
     const clipAround = async (points) => {
       const clips = [];

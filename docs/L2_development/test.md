@@ -26,7 +26,7 @@ npm run build && npm run test:browser
 - `tests/browser/net-fold-transition.mjs` も続けて実行する。展開図の開閉中に選んだプリセット・寸法・リセットのうち、最後の操作の結果が閉じた後に残ることを確認する。
 - 次に `tests/browser/preset-camera.mjs` を実行する。半透明をオフにした状態で全標準プリセットを適用し、カメラの移動後に断面が隠れていないことを、断面表示の有無による画素の変化で確認する。
 - 次に `tests/browser/learning-mode.mjs` を実行する。学習問題を1問最後まで進め、解説と計測のカードの配置、スマートフォン幅でのスクロール、標準プリセットの形の名前を確認する。
-- 最後に `tests/browser/display-settings.mjs` を実行する。設定パネルのラベルクリック、展開図の自動再生・ステップ再生中の設定反映と姿勢維持、正三角形プリセットでの切断点表示切替、学習モードの点ラベル制御、ポップアップ時の計算済み切断点ホバーによる分割長表示を確認する。
+- 最後に `tests/browser/display-settings.mjs` を実行する。設定パネルのラベルクリック、展開図の自動再生・ステップ再生中の設定反映と姿勢維持、正三角形プリセットでの切断点表示切替、学習モードの点ラベル制御、ポップアップ時の計算済み切断点ホバーによる分割長表示を確認する。カメラの静止待ちは、`applyPreset` が `focusOnFace` より先に時間指定の `moveHome` を走らせるため、`getNetStepInfo().isPlaying` が `false` になってから非共面4頂点の丸めない投影座標（`projectSnapPointToClient`）が連続フレームで完全一致するまで待つ。
 
 ## カバレッジと型チェック
 
