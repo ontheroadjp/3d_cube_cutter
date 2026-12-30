@@ -5,7 +5,8 @@ export const PRESETS: Preset[] = [
         name: "正三角形 (角切り)",
         category: "triangle",
         description: "頂点Bに集まる3つの辺の同じ比率の点を結ぶ",
-        snapIds: ["E:0-1@3/10", "E:1-2@3/10", "E:1-5@3/10"],
+        // Edge ratios start at the lower vertex index, so 3/10 from B (V:1) on edge 0-1 is 7/10 from A (#227).
+        snapIds: ["E:0-1@7/10", "E:1-2@3/10", "E:1-5@3/10"],
     },
     {
         name: "台形",
@@ -28,7 +29,7 @@ export const PRESETS: Preset[] = [
     {
         name: "正方形",
         category: "quad",
-        description: "y-z平面に平行な平面で切る",
+        description: "x-y平面に平行な平面で切る",
         snapIds: ["E:0-3@1/4", "E:1-2@1/4", "E:5-6@1/4"],
     },
     {
