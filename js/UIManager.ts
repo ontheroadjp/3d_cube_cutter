@@ -1,4 +1,5 @@
 import type {} from './engineApi.js'; // Declares the callbacks that React registers on globalThis.
+import type { CutMeasurement } from './geometry/cutMeasurement.js';
 import type { DisplayState } from './types.js';
 
 /** Holds the display state and updates the page parts that React does not own. */
@@ -62,7 +63,8 @@ export class UIManager {
       }
   }
 
-  setExplanation(text: string) {
-      globalThis.__setExplanation?.(text);
+  /** Replaces the text and the measurement together, so an old measurement never outlives its cut. */
+  setExplanation(text: string, measurement: CutMeasurement | null = null) {
+      globalThis.__setExplanation?.(text, measurement);
   }
 }

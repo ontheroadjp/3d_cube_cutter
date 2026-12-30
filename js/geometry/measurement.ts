@@ -1,5 +1,8 @@
 import type { CubeSize, Ratio } from '../types.js';
+import { divR, exactSqrtR, toNumberR, type Rational } from './rational.js';
 
+// Longer terms are exact but unreadable for learners.
+const MAX_TERM_DIGITS = 4;
 const INTEGER_TOLERANCE = 1e-6;
 const DEFAULT_LENGTH_DIGITS = 2;
 const MAX_LENGTH_DIGITS = 6;
@@ -23,6 +26,40 @@ export function formatLength(length: number): string {
     if (!Number.isInteger(rounded)) return `${rounded}cm`;
   }
   return `${Number(length.toFixed(MAX_LENGTH_DIGITS))}cm`;
+}
+
+const approximate = (value: number) => {
+  const rounded = Number(value.toFixed(DEFAULT_LENGTH_DIGITS));
+  // A tiny part must not look as if it were nothing.
+  return `約${rounded === 0 ? Number(value.toPrecision(DEFAULT_LENGTH_DIGITS)) : rounded}`;
+};
+
+const hasLongTerm = ({ n, d }: Rational) => [n, d].some((term) => String(term).length > MAX_TERM_DIGITS);
+
+function formatQuantity(value: Rational): string {
+  const isExact = 10n ** BigInt(DEFAULT_LENGTH_DIGITS) % value.d === 0n;
+  return isExact ? `${toNumberR(value)}` : approximate(toNumberR(value));
+}
+
+export const formatVolume = (volume: Rational) => `${formatQuantity(volume)}cm³`;
+
+/** Takes the squared area, because the area itself may be irrational. */
+export function formatArea(areaSquared: Rational): string {
+  const area = exactSqrtR(areaSquared);
+  return `${area ? formatQuantity(area) : approximate(Math.sqrt(toNumberR(areaSquared)))}cm²`;
+}
+
+export function formatFraction(fraction: Rational): string {
+  if (hasLongTerm(fraction)) return `${approximate(toNumberR(fraction) * 100)}%`;
+  return `${fraction.n}/${fraction.d}`;
+}
+
+export function formatRatio(a: Rational, b: Rational): string {
+  const ratio = divR(a, b);
+  if (!hasLongTerm(ratio)) return `${ratio.n} : ${ratio.d}`;
+  return ratio.n > ratio.d
+    ? `${approximate(toNumberR(ratio))} : 1`
+    : `1 : ${approximate(toNumberR(divR(b, a)))}`;
 }
 
 function getCentimeterPoints(length: number, position: number): Ratio[] {

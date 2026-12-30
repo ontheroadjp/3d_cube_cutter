@@ -98,10 +98,12 @@ function describeSnapPoint(snapId: SnapPointID, structure: StructureSummary | nu
 export function generateExplanation({
   snapIds,
   outlineRefs,
+  shape,
   structure
 }: {
   snapIds: SnapPointID[];
   outlineRefs?: Array<{ id?: SnapPointID }>;
+  shape?: string;
   structure?: StructureSummary | null;
 }) {
   if (!snapIds || snapIds.length === 0) return '';
@@ -124,48 +126,10 @@ export function generateExplanation({
     });
   }
   const lines = orderedIds.map(id => describeSnapPoint(id, structure || null)).filter(Boolean);
-  const shape = classifyShape(outlineRefs, snapIds, structure || null);
-  if (shape) lines.push(`切断面の形は ${shape} です。`);
+  // The cuboid presets named after rectangles make squares on a cube, so the text links both names.
+  const shapeText = shape === '正方形' ? '正方形（長方形の特別な形）' : shape;
+  if (shapeText) lines.push(`切断面の形は ${shapeText} です。`);
   if (lines.length === 0) return '';
   lines.push('この切断面の形や辺の長さの関係を考えてみましょう。');
   return lines.join('\n');
-}
-
-function classifyShape(
-  outlineRefs: Array<{ id?: SnapPointID }> | undefined,
-  snapIds: SnapPointID[],
-  structure: StructureSummary | null
-) {
-  const outlineCount = Array.isArray(outlineRefs) ? outlineRefs.length : 0;
-  if (outlineCount >= 3) {
-    if (outlineCount === 3) return '三角形';
-    if (outlineCount === 4) return '四角形';
-    if (outlineCount === 5) return '五角形';
-    if (outlineCount === 6) return '六角形';
-    if (outlineCount >= 7) return '多角形';
-  }
-  if (!snapIds || snapIds.length === 0) return null;
-  const parsed = snapIds
-    .map(id => normalizeSnapPointId(parseSnapPointId(id)))
-    .filter((p): p is NonNullable<typeof p> => p !== null);
-  if (parsed.length < 3) return null;
-  if (parsed.length === 3) return '三角形';
-  if (parsed.length === 4) {
-    // Check square logic with new structure support
-    if (structure) {
-      const vertexIds = new Set(parsed.filter(p => p.type === 'vertex').map(p => `V:${(p as any).vertexIndex}`));
-      if (vertexIds.size === 4) {
-        const faceKey = Array.from(vertexIds).map(v => v.split(':')[1]).join('-');
-        const faceId = `F:${faceKey}`;
-        let hasFace = false;
-        if(structure.faceMap && structure.faceMap.has(faceId)) hasFace = true;
-        if(structure.faces && structure.faces[faceId]) hasFace = true;
-        
-        if (hasFace) return '正方形';
-      }
-    }
-    return '四角形';
-  }
-  if (parsed.length >= 5) return '多角形';
-  return null;
 }

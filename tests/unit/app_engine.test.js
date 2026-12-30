@@ -208,19 +208,203 @@ describe('engine API', () => {
     expect(applied).toHaveLength(3);
   });
 
-  it('walks through a learning solution and ends with the cut', async () => {
-    const { totalSteps } = api().startLearningSolution(['V:0', 'V:2', 'V:5']);
-    // One introduction, three marks, three lines and the cut.
-    expect(totalSteps).toBe(8);
-    const steps = [];
-    for (let i = 0; i < totalSteps; i += 1) {
-      const step = api().advanceLearningStep();
-      await run(5100);
-      steps.push(await step);
-    }
-    expect(steps[1].instruction).toContain('頂点Aに印をつけよう。');
-    expect(steps.map(({ done }) => done)).toEqual([...Array(7).fill(false), true]);
-    expect(api().getSelectedSnapIds()).toEqual(['V:0', 'V:2', 'V:5']);
-    expect(await api().advanceLearningStep()).toEqual({ done: true });
+  describe('learning mode', () => {
+    const LINE_MS = 5100;
+    // Problem title, shape and the share of the smaller part on the standard cube.
+    const PROBLEMS = [
+      ['3頂点切断の基本', '正三角形', '1/6'],
+      ['中点切断', '正六角形', '1/2'],
+      ['辺の比率切断', '二等辺三角形', '21/2000'],
+      ['台形切断', '台形', '139/600'],
+      ['水平な切断', '正方形（長方形の特別な形）', '3/10'],
+      ['対角線を含む切断', '長方形', '1/2'],
+      ['正方形切断', '正方形（長方形の特別な形）', '1/4'],
+      ['五角形切断', '五角形', '5/16'],
+      ['ひし形切断', 'ひし形', '1/2'],
+      ['正六角形切断', '正六角形', '1/2'],
+    ];
+    const panel = () => document.querySelector('.chatgpt-panel');
+    const board = () => document.getElementById('react-root').textContent;
+    const button = name => [...panel().querySelectorAll('button')]
+      .find(({ textContent }) => textContent === name || textContent.startsWith(`${name}やさしい`)
+        || textContent.startsWith(`${name}ふつう`) || textContent.startsWith(`${name}むずかしい`));
+    const press = async (name) => {
+      expect(button(name), name).toBeTruthy();
+      button(name).click();
+      await run(50);
+    };
+    const openPanel = async () => {
+      /** @type {HTMLButtonElement} */ (document.querySelector('[title="Learning"]')).click();
+      await run(300);
+    };
+    const guideCount = () => {
+      let count = 0;
+      // Vertices are red as well, but only the drawn section lines are red lines.
+      screen3d.scene.children.forEach(({ isLine, material }) => {
+        if (isLine && material.color.getHex() === 0xff0000) count += 1;
+      });
+      return count;
+    };
+    const advanceTo = async (status) => {
+      while (api().getLearningState().status !== status) {
+        await press('次へ');
+        if (api().getLearningState().isRunning) await run(LINE_MS);
+      }
+    };
+
+    it('lists every problem with its difficulty and announces the standard cube', async () => {
+      await openPanel();
+      expect(api().getLearningProblems().map(({ title }) => title)).toEqual(PROBLEMS.map(([title]) => title));
+      PROBLEMS.forEach(([title]) => expect(button(title), title).toBeTruthy());
+      expect(panel().textContent).toContain('1辺8cmの立方体');
+      expect(panel().textContent).toContain('自動で戻りません');
+    });
+
+    it.each(PROBLEMS)('completes %s from the panel', async (title, shape, smallerPart) => {
+      await openPanel();
+      await press(title);
+      const { problem } = api().getLearningState();
+      await advanceTo('finished');
+
+      expect(api().getSelectedSnapIds()).toEqual(problem.snapIds);
+      expect(panel().textContent).toContain('完成！');
+      expect(button('次へ')).toBeUndefined();
+      expect(board()).toContain(`切断面の形は ${shape} です。`);
+      expect(board()).toContain('切断面の面積');
+      expect(board()).toContain(`全体の ${smallerPart}）`);
+    });
+
+    it('shows the step, its reason and the progress, and ignores a second press while drawing', async () => {
+      await openPanel();
+      await press('3頂点切断の基本');
+      expect(panel().textContent).toContain('手順 0 / 8');
+      await press('次へ');
+      await press('次へ');
+      expect(panel().textContent).toContain('頂点Aに印をつけよう。');
+      expect(panel().textContent).toContain('問題文にある条件は最初に書き込むよ。');
+      expect(api().getSelectedSnapIds()).toEqual(['V:0']);
+      await press('次へ');
+      await press('次へ');
+
+      await press('次へ');
+      expect(button('次へ').disabled).toBe(true);
+      api().advanceLearningStep();
+      await run(LINE_MS);
+      expect(panel().textContent).toContain('手順 5 / 8');
+      expect(button('次へ').disabled).toBe(false);
+    });
+
+    it('cuts at once, and the interrupted line changes nothing afterwards', async () => {
+      await openPanel();
+      await press('3頂点切断の基本');
+      for (let i = 0; i < 5; i += 1) await press('次へ');
+      expect(api().getLearningState().isRunning).toBe(true);
+      await press('今すぐ切断');
+      const result = board();
+      expect(api().getLearningState()).toMatchObject({ status: 'finished', stepIndex: 8 });
+      expect(result).toContain('全体の 1/6');
+
+      await run(LINE_MS);
+      expect(api().getLearningState().status).toBe('finished');
+      expect(board()).toBe(result);
+    });
+
+    it('exchanges the measured parts when the cut is inverted', async () => {
+      await openPanel();
+      await press('3頂点切断の基本');
+      api().flipCut();
+      expect(api().getLearningState().status).toBe('active');
+      await press('今すぐ切断');
+      expect(board()).toContain('5 : 1');
+      api().flipCut();
+      await run(50);
+      expect(board()).toContain('1 : 5');
+    });
+
+    it('restarts and returns to the list without leftovers', async () => {
+      await openPanel();
+      await press('3頂点切断の基本');
+      for (let i = 0; i < 5; i += 1) await press('次へ');
+      expect(guideCount()).toBeGreaterThan(0);
+      await press('最初から');
+      expect(api().getLearningState()).toMatchObject({ status: 'active', stepIndex: 0, isRunning: false });
+      expect(api().getSelectedSnapIds()).toEqual([]);
+      expect(guideCount()).toBe(0);
+      expect(board()).toBe('');
+      await run(LINE_MS);
+      expect(api().getLearningState().stepIndex).toBe(0);
+
+      await advanceTo('finished');
+      await press('一覧に戻る');
+      expect(button('台形切断')).toBeTruthy();
+      expect(api().getSelectedSnapIds()).toEqual([]);
+      expect(board()).toBe('');
+    });
+
+    it('drops a half-solved problem on reset and when the panel closes, but keeps a finished cut', async () => {
+      await openPanel();
+      await press('3頂点切断の基本');
+      for (let i = 0; i < 5; i += 1) await press('次へ');
+      api().resetScene();
+      await run(LINE_MS);
+      expect(api().getLearningState()).toEqual({ status: 'list' });
+      expect(board()).toBe('');
+
+      const close = async () => {
+        /** @type {HTMLButtonElement} */ (panel().querySelector('[title="閉じる"]')).click();
+        await run(300);
+      };
+      await openPanel();
+      await press('3頂点切断の基本');
+      await press('次へ');
+      await press('次へ');
+      await close();
+      expect(api().getLearningState()).toEqual({ status: 'list' });
+      expect(api().getSelectedSnapIds()).toEqual([]);
+
+      await openPanel();
+      await press('3頂点切断の基本');
+      await press('今すぐ切断');
+      await close();
+      expect(api().getSelectedSnapIds()).toHaveLength(3);
+      expect(board()).toContain('全体の 1/6');
+    });
+
+    it('starts on the standard cube and leaves it in place afterwards', async () => {
+      api().configureCube(10, 6, 4);
+      api().configureVertexLabels(['P', 'Q', 'R', 'S', 'T', 'U', 'W', 'X']);
+      await openPanel();
+      expect(api().getCubeSize()).toEqual({ lx: 10, ly: 6, lz: 4 });
+      await press('3頂点切断の基本');
+      expect(api().getCubeSize()).toEqual({ lx: 8, ly: 8, lz: 8 });
+      await press('今すぐ切断');
+      expect(board()).toContain('頂点 A を通る切断面です。');
+      await press('一覧に戻る');
+      expect(api().getCubeSize()).toEqual({ lx: 8, ly: 8, lz: 8 });
+      expect(api().getVertexLabelMap()).toBeNull();
+    });
+
+    it('waits for a folding net before it starts, and stops while a net is open', async () => {
+      await openNet();
+      api().startNetUnfold();
+      await settle();
+      await openPanel();
+      await press('3頂点切断の基本');
+      expect(api().getNetVisible()).toBe(true);
+      expect(api().getLearningState()).toEqual({ status: 'list' });
+      await settle();
+      expect(api().getNetVisible()).toBe(false);
+      expect(api().getLearningState()).toMatchObject({ status: 'active', stepIndex: 0 });
+      await press('次へ');
+      await press('次へ');
+      expect(api().getSelectedSnapIds()).toEqual(['V:0']);
+
+      await run(2000);
+      await openNet();
+      await press('次へ');
+      await press('今すぐ切断');
+      expect(api().getLearningState()).toMatchObject({ status: 'active', stepIndex: 2 });
+      expect(document.getElementById('alert-container').textContent).toContain('展開図を閉じてから');
+    });
   });
 });

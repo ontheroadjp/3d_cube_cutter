@@ -6,6 +6,7 @@ import { CutService } from '../../js/cutter/CutService.js';
 import { SelectionManager } from '../../js/SelectionManager.js';
 import { Cube } from '../../js/Cube.js';
 import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
+import { measureCut } from '../../js/geometry/cutMeasurement.js';
 import { getDefaultIndexMap } from '../../js/geometry/indexMap.js';
 import { buildCubeStructure } from '../../js/structure/structureModel.js';
 import { buildObjectModelData } from '../../js/model/objectModelBuilder.js';
@@ -73,10 +74,10 @@ describe('exact unified cut computation', () => {
     const explanation = generateExplanation({
       snapIds,
       outlineRefs: state.outlineRefs,
+      shape: measureCut(state.facePolygons, { lx: 8, ly: 8, lz: 8 }).shape,
       structure
     });
-    expect(explanation).toContain('四角形');
-    expect(explanation).not.toContain('五角形');
+    expect(explanation).toContain('切断面の形は 長方形 です。');
   });
 
   it('produces exact reduced fraction ratios not representable with denominator 1000', () => {
@@ -266,7 +267,8 @@ describe('exact unified cut computation', () => {
     expect(cutService.executeCut({ snapIds })).toBe(true);
     expect(manager.getModel().ssot).toEqual(beforeSsot);
     expect(manager.getModel().cutInput).toEqual({ snapIds, inverted: false });
-    expect(ui.setExplanation).toHaveBeenLastCalledWith(expect.stringContaining('四角形'));
+    expect(ui.setExplanation.mock.lastCall[0]).toContain('長方形');
+    const { keptFraction, removedFraction } = ui.setExplanation.mock.lastCall[1];
 
     const firstActiveSolid = structuredClone(manager.getActiveSolid());
     expect(firstActiveSolid).not.toEqual(beforeSsot);
@@ -275,6 +277,9 @@ describe('exact unified cut computation', () => {
     expect(cutService.executeCut({ snapIds })).toBe(true);
     expect(manager.getModel().ssot).toEqual(beforeSsot);
     expect(manager.getModel().cutInput).toEqual({ snapIds, inverted: true });
+    expect(ui.setExplanation.mock.lastCall[1]).toMatchObject({
+      keptFraction: removedFraction, removedFraction: keptFraction
+    });
 
     const flippedActiveSolid = structuredClone(manager.getActiveSolid());
     expect(flippedActiveSolid).not.toEqual(firstActiveSolid);
@@ -389,7 +394,7 @@ describe('exact unified cut computation', () => {
     expect(selection.getSelectedSnapIds()).toEqual(validSnapIds);
     expect(cutter.isCutInverted()).toBe(true);
     expect(ui.showMessage).not.toHaveBeenCalled();
-    expect(ui.setExplanation).toHaveBeenLastCalledWith(expect.stringContaining('四角形'));
+    expect(ui.setExplanation.mock.lastCall[0]).toContain('長方形');
     expect(manager.getModel().ssot).toEqual(originalSsot);
   });
 });

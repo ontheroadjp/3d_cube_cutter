@@ -112,6 +112,42 @@ export function eqR(a: Rational, b: Rational): boolean {
   return a.n === b.n && a.d === b.d;
 }
 
+/** Reads the shortest decimal form of a number, so 6.1 becomes 61/10 and not its binary approximation. */
+export function ratFromNumber(value: number): Rational {
+  const match = String(value).match(/^(-?)(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/);
+  if (!match) throw new RangeError(`Not a finite number: ${value}`);
+  const [, sign, integer, fraction = '', exponent = '0'] = match;
+  const digits = BigInt(`${sign}${integer}${fraction}`);
+  const scale = Number(exponent) - fraction.length;
+  return scale >= 0 ? rat(digits * 10n ** BigInt(scale)) : rat(digits, 10n ** BigInt(-scale));
+}
+
+const MAX_FLOAT_BITS = 1000;
+
+export function toNumberR(a: Rational): number {
+  // Terms beyond the range of a double would become Infinity / Infinity.
+  const bits = Math.max(bigAbs(a.n).toString(2).length, a.d.toString(2).length);
+  const shift = BigInt(Math.max(0, bits - MAX_FLOAT_BITS));
+  return Number(a.n >> shift) / Number(a.d >> shift);
+}
+
+function integerSqrt(value: bigint): bigint {
+  if (value < 2n) return value;
+  let root = 1n << BigInt(Math.ceil(value.toString(2).length / 2));
+  for (;;) {
+    const next = (root + value / root) >> 1n;
+    if (next >= root) return root;
+    root = next;
+  }
+}
+
+/** Returns the square root of a non-negative value, or null when it is irrational. */
+export function exactSqrtR(a: Rational): Rational | null {
+  const n = integerSqrt(a.n);
+  const d = integerSqrt(a.d);
+  return n * n === a.n && d * d === a.d ? { n, d } : null;
+}
+
 export function vec3R(x: Rational, y: Rational, z: Rational): Vec3R {
   return { x, y, z };
 }

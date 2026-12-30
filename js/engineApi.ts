@@ -7,6 +7,7 @@ import type {
   UserPresetForm,
   UserPresetState
 } from './types.js';
+import type { CutMeasurement } from './geometry/cutMeasurement.js';
 import type { ObjectNetState } from './model/objectModel.js';
 
 export type UiMode = 'rotate' | 'cut' | 'net';
@@ -19,13 +20,17 @@ export type NetStepState = {
   isPlaying: boolean;
 };
 
-export type LearningStepResult = {
-  done: boolean;
-  stepIndex?: number;
-  totalSteps?: number;
-  instruction?: string;
-  reason?: string;
+type LearningProgress = {
+  problem: LearningProblem;
+  /** Number of completed steps. */
+  stepIndex: number;
+  totalSteps: number;
 };
+
+export type LearningState =
+  | { status: 'list' }
+  | (LearningProgress & { status: 'active'; instruction?: string; reason?: string; isRunning: boolean })
+  | (LearningProgress & { status: 'finished' });
 
 /** Everything the UI may ask of the engine. Both sides are checked against this single definition. */
 export type EngineApi = {
@@ -39,10 +44,15 @@ export type EngineApi = {
   flipCut: () => void;
   toggleNet: () => void;
   resetScene: () => void;
-  applyLearningProblem: (problem: LearningProblem | SnapPointID[]) => void;
-  previewLearningProblem: (problem: LearningProblem | SnapPointID[]) => void;
-  startLearningSolution: (problem: LearningProblem | SnapPointID[]) => { totalSteps: number };
-  advanceLearningStep: () => Promise<LearningStepResult>;
+  getLearningProblems: () => LearningProblem[];
+  getLearningState: () => LearningState;
+  /** Starts the problem on the standard cube, also when it is already in progress. */
+  startLearningSolution: (problem: LearningProblem) => void;
+  advanceLearningStep: () => void;
+  /** Skips the remaining steps and cuts. */
+  finishLearning: () => void;
+  /** Leaves the problem and returns to the list. */
+  stopLearning: () => void;
   listUserPresets: () => UserPresetState[];
   isUserPresetStorageEnabled: () => boolean;
   saveUserPreset: (form: UserPresetForm) => Promise<void>;
@@ -72,7 +82,8 @@ export type EngineApi = {
 // while it is mounted, so the engine must call them with `?.`.
 declare global {
   var __engine: EngineApi | undefined;
-  var __setExplanation: ((text: string) => void) | undefined;
+  var __setExplanation: ((text: string, measurement: CutMeasurement | null) => void) | undefined;
+  var __setLearningState: ((state: LearningState) => void) | undefined;
   var __setReactMode: ((mode: string) => void) | undefined;
   var __setUiMode: ((mode: UiMode) => void) | undefined;
   var __setSidePanelUiMode: ((mode: UiMode) => void) | undefined;

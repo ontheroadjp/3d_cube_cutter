@@ -1,5 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { formatLength, isValidCubeSize, snapToEdge } from '../../js/geometry/measurement.js';
+import {
+  formatArea,
+  formatFraction,
+  formatLength,
+  formatRatio,
+  formatVolume,
+  isValidCubeSize,
+  snapToEdge
+} from '../../js/geometry/measurement.js';
+import { rat } from '../../js/geometry/rational.js';
+
+describe('volume, area and ratio', () => {
+  it('marks only rounded values as approximate', () => {
+    expect(formatVolume(rat(512))).toBe('512cm³');
+    expect(formatVolume(rat(21, 4))).toBe('5.25cm³');
+    expect(formatVolume(rat(32, 3))).toBe('約10.67cm³');
+    expect(formatVolume(rat(1, 3000))).toBe('約0.00033cm³');
+    expect(formatArea(rat(64 ** 2))).toBe('64cm²');
+    expect(formatArea(rat(192))).toBe('約13.86cm²');
+  });
+
+  it('shows reduced fractions and ratios', () => {
+    expect(formatFraction(rat(47, 48))).toBe('47/48');
+    expect(formatRatio(rat(1504, 3), rat(32, 3))).toBe('47 : 1');
+    expect(formatRatio(rat(256), rat(256))).toBe('1 : 1');
+  });
+
+  it('rounds terms that are too long to read', () => {
+    expect(formatFraction(rat(12345, 98765))).toBe('約12.5%');
+    expect(formatRatio(rat(12345), rat(98765))).toBe('1 : 約8');
+    expect(formatRatio(rat(1n, 10n ** 400n), rat(3n, 10n ** 400n))).toBe('1 : 3');
+    expect(formatRatio(rat(98766), rat(12345))).toBe('約8 : 1');
+  });
+});
 
 describe('formatLength', () => {
   it.each([

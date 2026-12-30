@@ -7,6 +7,7 @@ import {
   cmpR,
   divR,
   eqR,
+  exactSqrtR,
   lerpVec3R,
   mulR,
   negR,
@@ -14,8 +15,10 @@ import {
   planeFromPointsR,
   planeSignR,
   rat,
+  ratFromNumber,
   signR,
   subR,
+  toNumberR,
   vec3R,
 } from '../../js/geometry/rational.js';
 
@@ -44,6 +47,28 @@ describe('exact rational arithmetic', () => {
     expect(signR(rat(1, 9))).toBe(1);
     expect(cmpR(rat(1, 3), rat(2, 5))).toBe(-1);
     expect(eqR(rat(2, 6), rat(1, 3))).toBe(true);
+  });
+
+  it('reads decimal numbers without their binary error', () => {
+    expect(ratFromNumber(6.1)).toEqual(rat(61, 10));
+    expect(ratFromNumber(10)).toEqual(rat(10));
+    expect(ratFromNumber(-0.25)).toEqual(rat(-1, 4));
+    expect(ratFromNumber(1.5e-7)).toEqual(rat(15n, 100000000n));
+    expect(ratFromNumber(2e21)).toEqual(rat(2n * 10n ** 21n));
+    expect(() => ratFromNumber(NaN)).toThrow(RangeError);
+  });
+
+  it('converts terms longer than a double can hold', () => {
+    expect(toNumberR(rat(-3, 4))).toBe(-0.75);
+    expect(toNumberR(rat(10n ** 400n + 1n, 4n * 10n ** 400n))).toBeCloseTo(0.25, 12);
+  });
+
+  it('takes only exact square roots', () => {
+    expect(exactSqrtR(rat(49, 4))).toEqual(rat(7, 2));
+    expect(exactSqrtR(ZERO_R)).toEqual(ZERO_R);
+    expect(exactSqrtR(rat(10n ** 40n))).toEqual(rat(10n ** 20n));
+    expect(exactSqrtR(rat(10n ** 40n + 1n))).toBeNull();
+    expect(exactSqrtR(rat(1, 3))).toBeNull();
   });
 
   it('computes exact planes, rejects collinear triples, and evaluates signed distances', () => {
