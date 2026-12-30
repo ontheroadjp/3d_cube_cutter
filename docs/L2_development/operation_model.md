@@ -43,7 +43,7 @@ npm run typecheck
 
 ## 外部接続
 
-JavaScript ライブラリ（Three.js・three-bvh-csg・three-mesh-bvh・React・React DOM）はすべて Vite で `dist/` へバンドルするため、JS CDN への接続なしでアプリを起動できる（根拠: `index.html:283`、`tests/browser/startup.mjs:115-126`）。Bootstrap CSS・Bootstrap Icons・Google Fonts は `<link>` で CDN から読み込む（根拠: `index.html:7-11`）。
+JavaScript ライブラリ（Three.js・three-bvh-csg・three-mesh-bvh・React・React DOM）はすべて Vite で `dist/` へバンドルするため、JS CDN への接続なしでアプリを起動できる（根拠: `index.html:283`、`tests/browser/startup.mjs:121-133`）。Bootstrap CSS・Bootstrap Icons・Google Fonts は `<link>` で CDN から読み込む（根拠: `index.html:7-11`）。
 
 ## デバッグ出力
 

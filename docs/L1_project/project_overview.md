@@ -21,7 +21,7 @@ Summary: 目的・技術スタック・主要機能と、その提供状態の�
 | 3D 描画 | Three.js | `main.ts:1`、`package.json:42` |
 | 立体演算（CSG） | three-bvh-csg | `js/cutter/CutCSG.ts:2`、`package.json:43` |
 | UI | React（JSX を使わず `createElement`）、Bootstrap CSS | `js/ui/reactApp.ts:1-2`、`index.html:7` |
-| テスト | Vitest + jsdom、playwright-core（起動・タッチ・マウス操作・展開図の開閉） | `vitest.config.js:4-7`、`tests/browser/startup.mjs:5-7` |
+| テスト | Vitest + jsdom、playwright-core（起動・タッチ・マウス操作・展開図の開閉・プリセットの断面の見え方） | `vitest.config.js:4-7`、`tests/browser/startup.mjs:5-8` |
 | パッケージ管理 | npm | `package-lock.json`、`Dockerfile:4` |
 | 開発環境 | Docker Compose（Node.js 24 + nginx） | `Dockerfile:1`、`compose.yaml:16-17` |
 
