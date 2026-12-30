@@ -10,7 +10,7 @@ Summary: ディレクトリ構造と各ディレクトリの責務（根拠付�
 | パス | 責務 | 根拠 |
 |---|---|---|
 | `index.html` | 画面の骨組み、CSS、`/main.ts` エントリの読み込み | `index.html:283` |
-| `main.ts` | アプリ本体。`App` クラスが各モジュールを組み立て、入力・描画ループ・展開を制御する | `main.ts:333-360`、`main.ts:3007-3008` |
+| `main.ts` | アプリ本体。`App` クラスが各モジュールを組み立て、入力・描画ループ・展開を制御する | `main.ts:333-360`、`main.ts:3045-3046` |
 | `js/` | 機能別モジュール | 次節 |
 | `images/` | 黒板風の背景画像。例外指定した1枚以外は追跡対象外 | `.gitignore:12-13` |
 | `scripts/` | 形状検証クラスと docs 用スクリプト | `scripts/GeometryValidator.ts:16`、`scripts/validate_docs.py:112` |
