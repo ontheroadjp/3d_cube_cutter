@@ -2,11 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
 vi.mock('../../js/utils.js', () => ({
-  createLabel: () => new THREE.Sprite(),
+  createLabel: (text) => {
+    const sprite = new THREE.Sprite();
+    sprite.name = text;
+    return sprite;
+  },
   createMarker: () => new THREE.Mesh(),
 }));
 
 import { SelectionManager } from '../../js/SelectionManager.js';
+import { GeometryResolver } from '../../js/geometry/GeometryResolver.js';
 
 describe('SelectionManager', () => {
   it('should add a snap point and update selection count', () => {
@@ -38,5 +43,18 @@ describe('SelectionManager', () => {
     expect(point?.x).toBe(1);
     expect(point?.y).toBe(2);
     expect(point?.z).toBe(3);
+  });
+
+  it('should show both lengths when an edge is divided 1:2', () => {
+    const scene = new THREE.Scene();
+    const ui = { updateSelectionCount: vi.fn() };
+    const resolver = new GeometryResolver({ size: { lx: 8, ly: 8, lz: 8 } });
+    const manager = new SelectionManager(scene, { size: 8 }, ui, resolver);
+
+    manager.addPoint({ snapId: 'E:0-1@1/3' });
+
+    const shown = scene.children.map((object) => object.name);
+    expect(shown).toContain('2.67cm');
+    expect(shown).toContain('5.33cm');
   });
 });

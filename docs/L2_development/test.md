@@ -19,14 +19,8 @@ npm run build && npm run test:browser
 - `tests/unit/`: モジュール単位のテスト。
 - `tests/Cutter.test.js`: 切断・反転・プリセット再計算を通しで確認する。
 - `tests/geometry_validation.test.js`: 切断後の多面体が閉じていて向きが揃っているかを `GeometryValidator` で確認し、既存面に一致する共面切断の拒否も検証する。構造を正とする方針のため、見た目ではなく構造の整合を検査する（根拠: `tests/geometry_validation.test.js:48-130`、`scripts/GeometryValidator.ts:16`）。
-- `tests/exhaustive_cut.test.js`: 8 cm 立方体で UI 選択可能な 92 点から選ぶ全 3 点組合せについて、独立した整数オラクルとトポロジ・既約分数・断面頂点数・解説文の整合を検証する。
-- `tests/browser/startup.mjs` はビルド成果物の起動確認後に `tests/browser/touch-selection.mjs` を実行する。390×664 の画面でタッチによる切断・基準面選択、ドラッグ・ピンチ・回転時の誤選択防止、マウスのホバーと選択精度を確認する。
-
-## 無効化されているテスト
-
-`it.skip` により次の動作は自動検証されていない。
-
-- React の起動と設定用ヘルパー（根拠: `tests/unit/react_app.test.js:27-50`）
+- `tests/exhaustive_cut.test.js`: 8 cm 立方体の頂点と辺上の 1 cm 刻みの点（計 92 点）から選ぶ全 3 点組合せについて、独立した整数オラクルとトポロジ・既約分数・断面頂点数・解説文の整合を検証する。
+- `tests/browser/startup.mjs` はビルド成果物の起動確認後に `tests/browser/touch-selection.mjs` を実行する。390×664 の画面でタッチによる切断・基準面選択、ドラッグ・ピンチ・回転時の誤選択防止、マウスのホバーと選択精度、辺の 1:2・2:1 の点の選択を確認する。1280×800 の画面では、寸法変更、不正な寸法での状態維持、頂点名の変更、IndexedDB に保存したプリセットの復元を確認する。
 
 ## カバレッジと型チェック
 

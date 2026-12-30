@@ -120,7 +120,7 @@ export class ObjectModelManager {
     this.model.derived.topologyIndex = buildTopologyIndex(this.model.ssot);
   }
 
-  build(displayOverride?: DisplayState) {
+  private buildStructure() {
     const defaultLabels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
     const indexMap = this.cube.getIndexMap();
     const indices = indexMap
@@ -133,8 +133,32 @@ export class ObjectModelManager {
     const labelMap = typeof this.cube.getVertexLabelMap === 'function'
       ? this.cube.getVertexLabelMap()
       : null;
-    const structure = this.cube.getStructure()
+    return this.cube.getStructure()
       || buildCubeStructure({ indexMap, labelMap, fallbackLabelMap });
+  }
+
+  /**
+   * Applies the cube's current label map without rebuilding, so the cut and net are kept.
+   */
+  refreshVertexLabels() {
+    const model = this.model;
+    if (!model) return;
+    const cutVertices = model.derived.cut?.presentation?.vertices;
+    this.buildStructure().vertices.forEach(({ id, label }) => {
+      model.presentation.vertices[id].label = label;
+      // A cut removes some original vertices from the derived solid.
+      const cutVertex = cutVertices?.[id];
+      if (cutVertex) cutVertex.label = label;
+    });
+    this.notify({ type: "SSOT_UPDATED", payload: model });
+  }
+
+  getVertexLabel(vertexId: VertexID): string {
+    return this.model?.presentation.vertices[vertexId]?.label ?? vertexId;
+  }
+
+  build(displayOverride?: DisplayState) {
+    const structure = this.buildStructure();
     const display = displayOverride || (this.ui ? this.ui.getDisplayState() : DEFAULT_DISPLAY);
     
     const built = buildObjectModelData({
